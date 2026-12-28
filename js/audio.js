@@ -78,13 +78,21 @@ const BUF = {
 };
 const S = name => cache[name] ||= BUF[name]();
 // recordings: fetched while the title screen loads, decoded once audio may start. Until then (or if missing) the synth version plays
-const REC = {}, LOOPS = {heliout: 18, heliin: 18, rain: 26, piano: 19.2, battle: 25.6};
+const REC = {}, bars = (bpm, n) => n * 240 / bpm, LOOPS = {heliout: 18, heliin: 18, rain: 26, piano: 19.2, battle: 25.6, idle: 6, drive: 5, bus: 6, skid: 1.7, bike: 8, siren: 13.6069, cityday: 30, citynight: 30,
+  pop1: bars(102, 12), pop2: bars(105, 12), lofi1: bars(85, 8), lofi2: bars(90, 8), tech1: 12.8, tech2: 12.8, dub: bars(122, 16), chase: bars(172, 16), flight: bars(78, 8)};
+// music is decoded only while it is needed: half a minute of stereo takes 10 MB of memory
+const MUSIC = new Set(['piano', 'battle', 'chase', 'flight', 'pop1', 'pop2', 'lofi1', 'lofi2', 'tech1', 'tech2', 'dub']), busy = {};
+const need = n => REC[n] ? Promise.resolve(REC[n]) : busy[n] ||= pak.then(L => { const b = L.find(x => x[0] === n)?.[1]; return b ? ctx.decodeAudioData(b.slice(0)) : null; }).then(b => { delete busy[n]; return b && (REC[n] = b); }).catch(e => { delete busy[n]; audio._err = e; return null; });
+const forget = keep => { for (const n of MUSIC) if (!keep.includes(n)) delete REC[n]; };
 const unpack = b => { const a = new Uint8Array(b, 4); for (let i = 0; i < a.length; i++) a[i] ^= Math.imul(i, 2654435761) + 0x9d2c5680 >>> 24; const n = new DataView(b).getUint32(4, true); let o = 8 + n; return JSON.parse(new TextDecoder().decode(a.subarray(4, 4 + n))).map(([k, l]) => [k, b.slice(o, o += l)]); };
-const pak = globalThis.fetch ? fetch('sound.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? unpack(b) : []).catch(() => []) : [];
-const decodeAll = async () => { for (const [n, b] of await pak) if (!REC[n]) try { REC[n] = await ctx.decodeAudioData(b); if (n === 'taiko') cache.taiko = REC[n]; } catch (e) { audio._err = e; } };
+const pak = globalThis.fetch ? fetch('sound.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? unpack(b) : []).catch(() => []) : Promise.resolve([]);
+const decodeAll = async () => { for (const [n, b] of await pak) if (!REC[n] && !MUSIC.has(n)) try { REC[n] = await ctx.decodeAudioData(b); if (n === 'taiko') cache.taiko = REC[n]; } catch (e) { audio._err = e; } };
 const recLoop = n => { const s = loop(REC[n]); s.loopStart = .25; s.loopEnd = .25 + LOOPS[n]; return s; };
 /** Which recording stands in for an effect: (loudness, pitch) -> [file, gain, rate] or null for the synth */
-const TAKE = {pistol: () => ['pistol', .9, 1], smg: () => ['pistol', .8, 1.18], shotgun: () => ['shotgun', 1.1, 1], explosion: () => ['explosion', 1, 1], thunder: () => ['thunder', 1.1, 1], whoosh: () => ['whoosh', 1, 1], crash: k => k > .4 ? ['crash', .9, 1] : null, punch: (k, p) => p < .85 ? ['heavy', 1.5, 1.2] : [pick(['punch1', 'punch2', 'punch3']), 1.15, 1]};
+const TAKE = {pistol: () => ['pistol', .9, 1], smg: () => ['pistol', .8, 1.18], shotgun: () => ['shotgun', 1.1, 1], explosion: () => ['explosion', 1, 1], thunder: () => ['thunder', 1.1, 1], whoosh: () => ['whoosh', 1, 1], crash: k => k > .4 ? ['crash', .9, 1] : null, reload: () => ['reload', 1.1, 1], empty: () => ['empty', 1, 1], hit: () => ['hit', 1.1, 1], land: () => ['land', 1, 1], ricochet: () => ['ricochet', 1.2, 1], glass: () => ['glass', 1.2, 1], step: () => [pick(['step1', 'step2', 'step3']), 1.2, rnd(.92, 1.08)],
+  door: () => ['door', 1, 1], horn: () => ['horn', 1, 1], cash: () => ['cash', 1.4, 1], vend: () => ['vend', 3.2, 1], ui: () => ['ui', .5, 1], pickup: () => ['pickup', 1.2, 1], checkpoint: () => ['check', 1.2, 1], missionPass: () => ['win', 1.1, 1], missionFail: () => ['lose', 1, 1], bell: () => ['bell', 1, 1],
+  jump: () => ['jump', .7, 1], wanted: () => ['wanted', .9, 1], missionStart: () => ['start', 1.2, 1],
+  scream: (k, p) => p < 1 ? [pick(['pain1', 'pain2']), .8, 1 / p] : ['scream', .55, 1 / p], pain: () => [pick(['pain1', 'pain2']), .8, 1], effort: () => [pick(['effort1', 'effort1', 'effort2']), .6, 1], grab: () => ['grab', 1.3, 1], block: () => ['block', .9, 1], hood: () => ['hood', 1.1, 1], scuff: () => ['scuff', .8, 1], punch: (k, p) => p < .85 ? ['heavy', 1.5, 1.2] : [pick(['punch1', 'punch2', 'punch3']), 1.15, 1]};
 function take(name, v, k) { const q = TAKE[name]?.(k, v.p); if (!q || !REC[q[0]]) return false; const n = ctx.createBufferSource(), rate = q[2] * v.p * rnd(.95, 1.05), e = gain(q[1], v.in); n.buffer = REC[q[0]]; n.playbackRate.value = rate; n.connect(e); run(n, v.t, v.t + n.buffer.duration / rate, [e], v); return true; }
 
 // ---------------------------------------------------------------- synth primitives (shared by sfx and music)
@@ -147,6 +155,8 @@ const SFX = {
   missionFail: [.45, 9, .5, .2, v => { sting(v, [[0, [50, 57, 65, 69], .55, .34], [.62, [49, 56, 64, 68], .55, .32], [1.24, [43, 55, 58, 61, 66], 2.2, .36]], 900); hit(v.in, v.t, 'taiko', .7, .8, v); hit(v.in, v.t + 1.24, 'taiko', 1, .62, v); }],
   wanted: [.4, 9, .3, .2, v => { for (let i = 0; i < 4; i++) syn(v.in, v.t + i * .19, [mtof(i % 2 ? 63 : 57), mtof(i % 2 ? 51 : 45)], .13, .34, {w: [['sawtooth', -9, .6], ['square', 9, .4]], lp: [3600, 900, .08], q: 3, r: .12, v}); hit(v.in, v.t, 'taiko', .7, 1.1, v); }],
   vend: [.4, 6, .15, .2, v => { burst(v, 'white', 'bandpass', 2500, 1700, .03, .4, {q: 2}); tone(v, 'square', 118, 116, .16, .05, {at: .06}); [.3, .42, .5].forEach((at, i) => { burst(v, 'pink', 'bandpass', 760 - i * 90, 330, .07, .8 - i * .1, {at, q: 1.5}); metal(v, [610, 1130], .09, .12, at); }); burst(v, 'pink', 'lowpass', 900, 120, .2, 1.3, {at: .68}); tone(v, 'sine', 150, 68, .14, .7, {at: .68}); metal(v, [487, 905, 1610], .22, .22, .68); metal(v, [530, 990], .1, .08, .8); }],
+  bell: [.5, 12, .15, .15, v => metal(v, [2650, 3980, 5300], .7, .4)],
+  pain: [.5, 7, .1, .25, () => {}], effort: [.4, 7, .1, .25, () => {}], grab: [.4, 6, .05, .06, () => {}], block: [.5, 7, .1, .06, () => {}], hood: [.6, 14, .2, .1, () => {}], scuff: [.35, 6, .1, .08, () => {}],
   ui: [.22, 5, 0, .02, v => { tone(v, 'triangle', 1180, 1240, .05, .7); tone(v, 'sine', 2360, 2400, .03, .2); }],
   scream: [.7, 11, .25, .08, v => { const f = pick([205, 235, 330, 380, 430]) * v.p * rnd(.94, 1.06), dur = rnd(.32, .6), t = v.t, open = rnd(.9, 1.15), src = gain(1), e = gain(0, v.in); v.nodes.push(src, e);
     [[820, 6, 1], [1240, 8, .6], [2750, 9, .28], [420, 3, .35]].forEach(([ff, q, g]) => { const b = filt('bandpass', ff * open * (f > 300 ? 1.12 : 1), q), a = gain(g * 1.5, e); src.connect(b); b.connect(a); b.frequency.setTargetAtTime(ff * open * .8, t + dur * .55, .12); v.nodes.push(b, a); });
@@ -185,6 +195,8 @@ const ENG = {          // firing frequency range (Hz), cylinders per cycle, leve
   car:   {f: [26, 205], cyl: 4, g: .17, lp: [240, 2300], res: 170, k: 2.2, nz: .5, ref: 6},
   super: {f: [58, 540], cyl: 8, g: .19, lp: [420, 5600], res: 310, k: 3.2, nz: .55, ref: 9},
   truck: {f: [21, 100], cyl: 6, g: .22, lp: [190, 1300], res: 95, k: 2.8, nz: .9, ref: 9},
+  ebike: {f: [90, 640], cyl: 2, g: .035, lp: [900, 4200], res: 1300, k: 1.2, nz: .5, ref: 4},
+  bike:  {f: [20, 40], cyl: 2, g: .05, lp: [60, 90], res: 60, k: 1, nz: 0, ref: 4},
 };
 const waves = {};
 /** One engine cycle as a harmonic series: strong at multiples of the firing order, uneven in between (that's the burble). */
@@ -202,18 +214,23 @@ function makeEngine(type) {
   [o1, o2, o3].forEach(o => o.start()); noise.start(0, Math.random() * 4);
   return {type, E, out, air, body, lp, res, nbp, ng, noise, o: [o1, o2, o3], src: [o1, o2, o3, noise], d: null, dop: 1, seed: Math.random() * 9, last: ctx.currentTime, wall: 0, lvl: 0};
 }
+/** Recorded engine: [loop, rate at idle, rate at full revs, revs where it is loudest, spread] on top of a quiet synth that keeps the pitch readable */
+const TAPES = {car: [['idle', .9, 1.5, 0, .42], ['drive', .62, 1.75, .75, .6]], super: [['idle', .95, 1.7, 0, .3], ['drive', .75, 2.3, .8, .75]], truck: [['bus', .72, 1.45, .5, 1.2]], bike: [['bike', .7, 1.35, .6, .8]]};
+function addTape(e) { e.tape = TAPES[e.type].map(([n, a, b, c, w]) => { const s = recLoop(n), g = gain(0, e.air); s.connect(g); s.start(0, .25 + Math.random() * LOOPS[n]); e.src.push(s); return {s, g, a, b, c, w}; }); }
 function addSkid(e) {                                              // rubber: broad noise + two narrow resonances that "sing"
+  if (REC.skid) { const s = recLoop('skid'), g = gain(0, e.air); s.connect(g); s.start(0, .25 + Math.random()); e.src.push(s); return {g, s, tone: []}; }
   const g = gain(0, e.air), bus = {g, tone: []}; for (const [f, q, k] of [[1150, 1.1, .9], [930, 22, 3.4], [1390, 26, 2.2]]) { const b = filt('bandpass', f, q), a = gain(k, g); e.noise.connect(b); b.connect(a); bus.tone.push(b); }
   return bus;
 }
 function addSiren(e) {                                             // slow hand-cranked style wail: one long rise and fall every ~5.5 s
+  if (REC.siren) { const s = recLoop('siren'), g = gain(0, e.air); s.connect(gain(2.1, g)); s.start(0, .25 + Math.random() * LOOPS.siren); e.src.push(s); g.connect(gain(.25, B.verb)); return {g, s}; }
   const g = gain(0, e.air), horn = filt('bandpass', 1050, .75, g), sh = shaper(1.8, horn), lfo = osc(ctx.createPeriodicWave(new Float32Array([0, 1, 0, .11]), new Float32Array([0, .25, .12, 0])), .182), depth = gain(215);
   lfo.connect(depth); for (const [type, dt, k] of [['sawtooth', 0, .4], ['triangle', 6, .6]]) { const n = osc(type, 640); n.detune.value = dt; depth.connect(n.frequency); n.connect(gain(k, sh)); n.start(); e.src.push(n); }
   lfo.start(); e.src.push(lfo); g.connect(gain(.25, B.verb)); return {g};
 }
 function dropEngine(id, tc = .06) {
   const e = engines.get(id); if (!e) return; engines.delete(id); const t = ctx.currentTime;
-  for (const p of [e.body.gain, e.skid?.g.gain, e.siren?.g.gain]) if (p) { p.cancelScheduledValues(t); p.setTargetAtTime(0, t, tc); }
+  for (const p of [e.body.gain, e.skid?.g.gain, e.siren?.g.gain, ...(e.tape || []).map(q => q.g.gain)]) if (p) { p.cancelScheduledValues(t); p.setTargetAtTime(0, t, tc); }
   let n = e.src.length; e.src.forEach(s => { s.onended = () => { s.disconnect(); if (!--n) e.out.disconnect(), e.siren?.g.disconnect(); }; s.stop(t + tc * 7); });
 }
 function engine(id, st) {
@@ -233,9 +250,10 @@ function engine(id, st) {
   const f = lerp(E.f[0], E.f[1], rpm) * e.dop * (1 + .014 * (1 - rpm) * Math.sin(now * 8.3 + e.seed)), open = clamp(.12 + .35 * rpm + .6 * load * (.45 + .55 * rpm), 0, 1);
   to(e.o[0].frequency, f / E.cyl, .035); to(e.o[1].frequency, f, .035); to(e.o[2].frequency, f / 2, .035);
   to(e.lp.frequency, E.lp[0] * (E.lp[1] / E.lp[0]) ** open, .06); to(e.res.frequency, E.res * (1 + rpm * .9), .08); to(e.nbp.frequency, 380 + 1900 * rpm + 700 * load, .08); to(e.ng.gain, E.nz * (.12 + .3 * rpm + .5 * load), .08);
-  to(e.body.gain, v * E.g * p.att * (.42 + .3 * rpm + .28 * load), .06); to(e.out.pan, p.pan, .06); to(e.air.frequency, p.cut, .1);
+  const on = v * E.g * p.att * (.42 + .3 * rpm + .28 * load); if (!e.tape && TAPES[type]?.every(q => REC[q[0]])) addTape(e);
+  to(e.body.gain, on * (e.tape ? .22 : 1), .06); if (e.tape) for (const q of e.tape) { to(q.s.playbackRate, lerp(q.a, q.b, rpm) * e.dop, .05); to(q.g.gain, on * 2.6 * Math.sqrt(clamp(1 - Math.abs(rpm - q.c) / q.w, 0, 1)), .06); } to(e.out.pan, p.pan, .06); to(e.air.frequency, p.cut, .1);
   if (skid > .02 && !e.skid) e.skid = addSkid(e);
-  if (e.skid) { to(e.skid.g.gain, v * p.att * .34 * skid ** 1.3, .05); const w = .9 + .2 * skid + .03 * Math.sin(now * 13 + e.seed); [1150, 930, 1390].forEach((q, i) => to(e.skid.tone[i].frequency, q * w * e.dop, .05)); }
+  if (e.skid) { to(e.skid.g.gain, v * p.att * (e.skid.s ? .75 : .34) * skid ** 1.3, .05); const w = .9 + .2 * skid + .03 * Math.sin(now * 13 + e.seed); if (e.skid.s) to(e.skid.s.playbackRate, w * e.dop, .05); else [1150, 930, 1390].forEach((q, i) => to(e.skid.tone[i].frequency, q * w * e.dop, .05)); }
   if (siren && !e.siren) e.siren = addSiren(e);
   if (e.siren) to(e.siren.g.gain, sAtt * .3 * Math.min(1, v), .15);
 }
@@ -276,9 +294,10 @@ function ambience(o = {}) {
     const lfo = osc('sine', .061), lg = gain(.05, amb.traffic); lfo.connect(lg); [bed, low, wh, dr, nt, dy, lfo].forEach(s => s.start());
   }
   if (!amb.rec && REC.rain) { const s = recLoop('rain'); amb.rec = gain(0, B.amb); s.connect(amb.rec); s.start(); }
+  if (!amb.city && REC.cityday && REC.citynight) amb.city = ['cityday', 'citynight'].map(k => { const s = recLoop(k), g = gain(0, B.amb); s.connect(g); s.start(0, .25 + Math.random() * 20); return g.gain; });
   const n = unit(o.night, amb.n ?? 1), r = unit(o.rain, amb.r ?? 0), s = clamp(fin(o.speed, amb.s ?? 0) / 45, 0, 1.4); amb.n = n; amb.r = r; amb.s = s * 45;
   const day = 1 - n, dry = 1 - r * .9, quiet = 1 - Math.min(1, s) * .75;
-  to(amb.hum, .2, 1); to(amb.traffic, lerp(.15, .1, n), 1); to(amb.nightG, .085 * n * n * dry * quiet, .8); to(amb.dayG, .07 * day * dry * quiet, .8);
+  const tp = amb.city ? 0 : 1; to(amb.hum, .2 - .12 * !tp, 1); to(amb.traffic, lerp(.15, .1, n) * tp, 1); to(amb.nightG, .085 * n * n * dry * quiet * tp, .8); to(amb.dayG, .07 * day * dry * quiet * (tp || .4), .8); if (amb.city) { to(amb.city[0], lerp(1, .4, n) * (1 - r * .5) * quiet, 1); to(amb.city[1], .75 * n * n * dry * quiet, 1); }
   const syn_ = amb.rec ? .35 : 1; to(amb.rainG, .16 * syn_ * r ** 1.2, .6); to(amb.drops, .3 * syn_ * r, .6); if (amb.rec) to(amb.rec.gain, 1.5 * r, .6); to(amb.wind, .02 + .42 * s * s, .25); to(amb.windF.frequency, 260 + 620 * s, .25);
 }
 
@@ -362,7 +381,7 @@ const ST = [
       if (!big || sec === 'last') for (let s = 0; s < 16; s++) { const v = voicing(c.ch(s), 69); on(s, t => syn([b.pump, b.echo], t, mtof(v[song.arp[s] % v.length] + (song.arp[(s + i) % 16] === 3 ? 12 : 0)), sd * .5, (sec === 'last' ? .06 : .13), {w: [['sawtooth', 0]], lp: [900 + 4200 * (sec === 'build' ? k : .4), 700, .06], q: 4, r: .06})); }
       if (big || sec === 'bridge' && i > 3) for (const n of c.tune(song.mc, 76)) on(n.s, t => syn([b.chor, b.echo, b.wet], t, mtof(n.m), n.len * sd * .85, .19 * n.v, {w: [['sawtooth', -8, .5], ['square', 8, .45]], lp: [7000, 2800, .16], a: .006, s: .7, r: .08, vib: b.vib}));
     }},
-  {name: '霧笛ダブ研究所 101.7', desc: 'アンビエント・ダブ — 霧の埠頭から反響だけをお届け', bpm: 116, swing: .08, gain: 1.15, seed: 1017, echo: [3, .62, 1700, .6], wet: .5, 
+  {name: '霧笛ダブ研究所 101.7', desc: 'ディープテクノ — 霧の埠頭から低音だけをお届け', bpm: 116, swing: .08, gain: 1.15, seed: 1017, echo: [3, .62, 1700, .6], wet: .5, 
     form: [['intro', 8], ['verse', 16], ['chorus', 16], ['bridge', 8], ['chorus', 16], ['outro', 8]],
     song: R => ({key: pick([0, 2, 5, 7, 9], R), scale: SCALE.min, verse: pick([P('0:m9 0:m9 0:m9 8:M7'), P('0:m9 0:m9 5:m9 0:m9')], R), chorus: pick([P('0:m9 0:m9 3:M9 10:m7 5:m9 5:m9 8:M7 7:m7'), P('8:M9 8:M9 0:m9 0:m9 5:m9 3:M9 0:m9 0:m9')], R), stab: [pick([2, 3, 5, 6], R), pick([10, 11, 13], R)], sub: pick([[[0, 5, 0], [6, 2, 0], [11, 3, 7]], [[3, 3, 0], [8, 4, 0], [14, 2, 10]], [[0, 3, 0], [3, 3, 0], [10, 4, 12]]], R), mv: [motif(R, [[4], [0], [6], []]), motif(R, [[2, 6], [], [4]]), pick([-1, 1, 2], R)]}),
     prog: s => s === 'chorus' ? 'chorus' : 'verse',
@@ -439,18 +458,28 @@ function tuneNoise(short) {
   burst(v, 'white', 'bandpass', 2400, 1700, .04, .5, {q: 1.5}); if (short) return;
   burst(v, 'white', 'bandpass', rnd(900, 1600), rnd(2600, 4200), .5, .55, {q: 1.1, a: .03}); const f = rnd(700, 1500); tone(v, 'sine', f, f * rnd(1.8, 2.6), .22, .07, {at: .04, a: .03}); tone(v, 'sine', f * 2.4, f * .7, .24, .06, {at: .22, a: .05});
 }
+/** Recorded station: a programme of loops, each [name, repeats]. Its place follows the clock, so it keeps broadcasting while you are tuned away */
+const AIR = [[['pop1', 3], ['pop2', 3]], [['lofi1', 4], ['lofi2', 4]], [['tech1', 6], ['tech2', 6]], [['dub', 4]]];
+class RecRadio {
+  constructor(i) { this.L = AIR[i]; this.g = gain(0, B.radio); this.g.gain.setTargetAtTime(.42, ctx.currentTime + .28, .09); this.T = this.L.reduce((a, [n, k]) => a + LOOPS[n] * k, 0); this.L.forEach(q => need(q[0])); this.until = 0; }
+  tick() { const t = Math.max(ctx.currentTime + .03, this.until); if (this.dead || this.until - ctx.currentTime > .4) return; let p = mod(t - epoch, this.T); for (const [n, k] of this.L) { const l = LOOPS[n], d = l * k; if (p < d - .01) { if (!REC[n]) { need(n); return; } const s = recLoop(n); s.connect(this.g); s.start(t, .25 + p % l); s.stop(this.until = t + d - p); s.onended = () => s.disconnect(); this.s = s; return; } p -= d; } }
+  end(tc) { this.dead = 1; const t = ctx.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(0, t, tc); this.s?.stop(t + tc * 6); setTimeout(() => this.g.disconnect(), tc * 6e3 + 500); }
+}
+const spare = () => forget([...(stationIdx >= 0 ? AIR[stationIdx].map(q => q[0]) : []), RMUS[mode]?.[0]]);
+let taped = false; pak.then(L => { const h = new Set(L.map(q => q[0])); taped = AIR.flat().every(q => h.has(q[0])); });
 function setStation(i) {
   i = Number.isInteger(i) && i >= 0 ? i % ST.length : -1; if (i === stationIdx && (radio || i < 0 || !ctx)) return; const was = stationIdx; stationIdx = i; if (!ctx) return;
   if (radio) { radio.end(.05); radio = null; } if (i < 0) { if (was >= 0) tuneNoise(true); return; }
-  tuneNoise(false); radio = new Track(ST[i], B.radio, B.radioWet, epoch); for (const x of [radio.B.dryOut, radio.B.wetOut]) x.gain.setTargetAtTime(ST[i].gain, ctx.currentTime + .28, .09); radio.tick();
+  tuneNoise(false); spare(); if (taped) { radio = new RecRadio(i); radio.tick(); return; }
+  radio = new Track(ST[i], B.radio, B.radioWet, epoch); for (const x of [radio.B.dryOut, radio.B.wetOut]) x.gain.setTargetAtTime(ST[i].gain, ctx.currentTime + .28, .09); radio.tick();
 }
 /** A recorded loop with the same handle as a Track */
-class RecTrack { constructor(n, g) { this.s = recLoop(n); this.g = gain(0, B.music); this.s.connect(this.g); this.s.start(0, .25); this.g.gain.setTargetAtTime(g, ctx.currentTime, .25); } tick() {} end(tc) { const t = ctx.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(0, t, tc); this.s.onended = () => this.g.disconnect(); this.s.stop(t + tc * 6); } }
-const RMUS = {combat: ['battle', .62], talk: ['piano', .5]};
+class RecTrack { constructor(n, g) { this.g = gain(0, B.music); need(n).then(b => { if (!b || this.dead) return; this.s = recLoop(n); this.s.connect(this.g); this.s.start(0, .25); this.g.gain.setTargetAtTime(g, ctx.currentTime, .25); }); } tick() {} end(tc) { this.dead = 1; const t = ctx.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(0, t, tc); if (this.s) this.s.onended = () => this.g.disconnect(); this.s?.stop(t + tc * 6); } }
+const RMUS = {combat: ['battle', .62], talk: ['piano', .5], chase: ['chase', .5], flight: ['flight', .55]};
 function music(m) {
   m = RISK[m] || RMUS[m] ? m : null; if (m === mode && (layer || !m || !ctx)) return; mode = m; if (!ctx) return;
   if (layer) { layer.end(.45); layer = null; }
-  if (m && REC[RMUS[m]?.[0]]) layer = new RecTrack(...RMUS[m]);
+  spare(); if (RMUS[m] && (taped || !RISK[m])) layer = new RecTrack(...RMUS[m]);
   else if (RISK[m]) { layer = new Track(tension(m), B.music, B.musicWet, ctx.currentTime + .08); layer.B.fade(layer.def.gain, .45); layer.tick(); }
   for (const g of [B.radio, B.radioWet]) g.gain.setTargetAtTime(m ? .12 : 1, ctx.currentTime, .45);
 }

@@ -4,12 +4,12 @@ const v4 = (...a) => ({value: new T.Vector4(...a)});
 export const U = {
   uSun: {value: new T.Vector3(0, 1, 0)}, uSunC: {value: new T.Color(1, 1, 1)}, uSky: {value: new T.Color(1, 1, 1)}, uFogC: {value: new T.Color(.7, .8, .9)}, uFogS: {value: new T.Color(1, .9, .7)}, uFog: v4(.0009, .012, 42, .0002), uEdge: v4(0, 0, 1e6, 1.1e6),
   uNight: {value: 0}, uWet: {value: 0}, uTime: {value: 0}, uEye: {value: new T.Vector3()}, uLamp: {value: null}, uLampR: v4(0, 0, 1, 1), uLampOn: {value: 0},
-  uHN: {value: 0}, uGY: {value: 0}, uHP: {value: Array.from({length: 6}, () => new T.Vector4())}, uHD: {value: Array.from({length: 6}, () => new T.Vector4())}, uFlash: v4(0, 0, 0, 0), uFlashC: {value: new T.Color(1, .7, .35)}, uCube: {value: null}, uGrain: {value: null}, uDet: {value: null}, uLeaf: {value: null}, uSharp: {value: .55}, uCut: v4(0, -999, 0, 0), uCutP: {value: 0},
+  uHN: {value: 0}, uGY: {value: 0}, uHP: {value: Array.from({length: 6}, () => new T.Vector4())}, uHD: {value: Array.from({length: 6}, () => new T.Vector4())}, uFlash: v4(0, 0, 0, 0), uFlashC: {value: new T.Color(1, .7, .35)}, uCube: {value: null}, uGrain: {value: null}, uDet: {value: null}, uLeaf: {value: null}, uSharp: {value: .55}, uCut: v4(0, -999, 0, 0), uCutP: {value: 0}, uCutK: {value: 0},
   // shadows (relief.js): near and far cascade, live relief, relief of the capture
   uSM0: {value: null}, uSM1: {value: null}, uShM0: {value: new T.Matrix4()}, uShM1: {value: new T.Matrix4()}, uShT: v4(.03, .16, 0, 0), uHF: {value: null}, uHB: {value: null}, uHR: v4(0, 0, 1, 0), uBR: v4(0, 0, 1, 0), uBaked: {value: new T.Vector3(0, 1, 0)},
 };
 export const COMMON = /* glsl */`
-uniform vec3 uSun, uSunC, uSky, uFogC, uFogS, uEye, uFlashC, uBaked; uniform float uGY, uNight, uWet, uTime, uLampOn; uniform vec4 uFog, uEdge; uniform sampler2D uLamp, uHF, uHB; uniform vec4 uLampR, uFlash, uShT, uHR, uBR; uniform int uHN; uniform vec4 uCut; uniform float uCutP; uniform vec4 uHP[6], uHD[6]; uniform highp sampler2DShadow uSM0, uSM1; uniform mat4 uShM0, uShM1;
+uniform vec3 uSun, uSunC, uSky, uFogC, uFogS, uEye, uFlashC, uBaked; uniform float uGY, uNight, uWet, uTime, uLampOn; uniform vec4 uFog, uEdge; uniform sampler2D uLamp, uHF, uHB; uniform vec4 uLampR, uFlash, uShT, uHR, uBR; uniform int uHN; uniform vec4 uCut; uniform float uCutP, uCutK; uniform vec4 uHP[6], uHD[6]; uniform highp sampler2DShadow uSM0, uSM1; uniform mat4 uShM0, uShM1;
 // colour of the air towards a direction: the sky dome shows the same at and below the horizon, so distance dissolves into it without an edge
 vec3 horizon(vec3 d){ float s = max(0., dot(normalize(vec3(d.x, d.y * .4, d.z)), uSun)); return mix(uFogC, uFogS, pow(s, 5.) * .8 * (1. - uNight)); }
 // haze that thins out with height, plus a thin even one; the rim of the map melts completely
@@ -34,8 +34,10 @@ vec3 localLight(vec3 p, vec3 n){
   for (int i = 0; i < 6; i++) { if (i >= uHN) break; vec3 v = p - uHP[i].xyz; float d = length(v); v /= d; float c = dot(v, uHD[i].xyz); float a = smoothstep(.80, .97, c) ; a *= a; float w = max(.12, dot(n, -v) * .8 + .2 + .15 * n.y); L += vec3(1., .93, .8) * uHP[i].w * a * w * 26. / (6. + d * d * .16); }
   if (uFlash.w > .001) { vec3 v = uFlash.xyz - p; float d2 = dot(v, v); L += uFlashC * uFlash.w * (.4 + .6 * max(0., dot(n, normalize(v)))) * 14. / (1. + d2); }
   return L / (1. + .7 * dot(L, vec3(.33))); }
-// 0..1: how much a point stands between the eye and the player (uCut = chest position, feet height)
-float cutaway(vec3 p){ if (uCut.y < -900. || p.y < uCut.w + .3) return 0.; vec3 a = uCut.xyz - uEye; float L = length(a); a /= L; vec3 q = p - uEye; float t = dot(q, a); if (t > L - .55) return 0.; return 1. - smoothstep(.62, .95, length(q - a * t)); }
+// 0..1: how much a point stands between the eye and the player (uCut = chest position, feet height): a narrow cone that closes before it reaches the body
+float cutaway(vec3 p){ if (uCut.y < -900. || p.y < uCut.w + .3) return 0.; vec3 a = uCut.xyz - uEye; float L = length(a); a /= L; vec3 q = p - uEye; float t = dot(q, a); if (t > L - .5 || t < 0.) return 0.; float r = mix(.30, .52, t / L); return (1. - smoothstep(r * .55, r, length(q - a * t))) * smoothstep(L - .5, L - .8, t); }
+// for solid things: only while the view of the player really is blocked (main.js looks along the line)
+float cut(vec3 p){ return uCutK < .01 ? 0. : cutaway(p) * uCutK; }
 `;
 // three's directional light, shadowed by sunVis() instead of its own lookup
 const LIGHTS = T.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \][^;]*?\) : 1\.0;/, 'sunVis( vWP, inverseTransformDirection( geometryNormal, viewMatrix ) ) : 1.0;');
@@ -49,7 +51,7 @@ export function fx(m, extra) {
       #endif
       vWP = (modelMatrix * w_).xyz; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + COMMON)
-      .replace('void main() {', extra?.name === 'ppl' ? 'void main() {' : 'void main() { if (uCutP > .5) { float ct = cutaway(vWP); if (ct > .02 && ct > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard; }')
+      .replace('void main() {', extra?.name === 'ppl' ? 'void main() {' : 'void main() { if (uCutP > .5) { float ct = cut(vWP); if (ct > .02 && ct > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard; }')
       .replace('#include <opaque_fragment>', `
       #ifdef USE_LIGHTMAP_NONE
       #endif

@@ -13,7 +13,7 @@ export const fxp = {
   // o: vel, life, size, grow, col, alpha, add, grav, drag, streak
   emit(x, y, z, o) { const p = P[head]; head = (head + 1) % N; const v = o.v || [0, 0, 0], j = o.j || 0; p.x = x; p.y = y; p.z = z; p.vx = v[0] + rand(-j, j); p.vy = v[1] + rand(-j, j); p.vz = v[2] + rand(-j, j); p.L = p.l = (o.life || 1) * rand(.7, 1.3); p.s = (o.size || .2) * rand(.7, 1.3); p.g = o.grow || 0; p.c = o.col || [1, 1, 1]; p.a = o.a ?? 1; p.add = o.add ? 1 : 0; p.gr = o.grav || 0; p.d = o.drag || 0; p.st = o.streak || 0; p.sd = Math.random(); },
   spark(x, y, z, n = 10, nx = 0, nz = 0) { for (let i = 0; i < n; i++) this.emit(x, y, z, {v: [nx * 3, 2, nz * 3], j: 4, life: .4, size: .012, col: [9, 5, 1.6], add: 1, grav: 12, streak: .025}); },
-  dust(x, y, z, n = 5, c = [.45, .42, .38]) { for (let i = 0; i < n; i++) this.emit(x, y, z, {v: [0, .7, 0], j: .8, life: .9, size: .12, grow: .7, col: c, a: .4, drag: 2}); },
+  dust(x, y, z, n = 5, c = [.45, .42, .38], k = 1) { for (let i = 0; i < n; i++) this.emit(x, y, z, {v: [0, .7, 0], j: .8, life: .9, size: .12 * k, grow: .7 * k, col: c, a: .4 * Math.min(1, .4 + k * .6), drag: 2}); },
   blood(x, y, z, dx, dz) { for (let i = 0; i < 9; i++) this.emit(x, y, z, {v: [dx * 1.5, .6, dz * 1.5], j: 1, life: .4, size: .035, grow: .12, col: [.28, .01, .01], a: .75, grav: 6}); },
   smoke(x, y, z, k = 1, dark = 0) { this.emit(x, y, z, {v: [0, 1.3, 0], j: .4, life: 1.8, size: .22 * k, grow: .9 * k, col: dark ? [.035, .033, .03] : [.6, .6, .62], a: dark ? .55 : .24, drag: .7}); },
   fire(x, y, z, k = 1) { this.emit(x, y, z, {v: [0, 2.2, 0], j: .5, life: .55, size: .3 * k, grow: -.2, col: [5, 1.7, .35], a: .55, add: 1}); },

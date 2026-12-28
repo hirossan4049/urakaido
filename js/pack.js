@@ -58,7 +58,15 @@ function* job(img, {srgb = true, anisotropy = 4, wrap = false} = {}, out) {
     G.bindBuffer(G.PIXEL_PACK_BUFFER, pbo); G.getBufferSubData(G.PIXEL_PACK_BUFFER, 0, mem, 0, o); G.bindBuffer(G.PIXEL_PACK_BUFFER, null); G.activeTexture(G.TEXTURE0); G.bindTexture(G.TEXTURE_2D, dst);
     for (const [b, p, n] of go) G.compressedTexSubImage2D(G.TEXTURE_2D, b.l, 0, b.y * 4, b.lw, Math.min(b.n * 4, b.lh - b.y * 4), F, mem, p, n); R.resetState(); yield 1; }
   G.deleteTexture(src); const t = new T.ExternalTexture(dst); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.flipY = false; t.addEventListener('dispose', () => { if (t.sourceTexture) G.deleteTexture(t.sourceTexture); t.sourceTexture = null; }); out(t); }
+// uncompressed, but in strips: a 2k picture in one go stops the picture on screen for up to a tenth of a second. The strips are cut off the main thread
+const ROWS = 128;
+async function strips(img) { const n = Math.ceil(img.height / ROWS), o = {premultiplyAlpha: 'none', colorSpaceConversion: 'none'}, L = await Promise.all(Array.from({length: n}, (_, i) => createImageBitmap(img, 0, i * ROWS, img.width, Math.min(ROWS, img.height - i * ROWS), o))); const r = {w: img.width, h: img.height, L}; img.close?.(); return r; }
+function* flow(r, s, {srgb = true, anisotropy = 4} = {}, out) { R = r; const G = gl = r.getContext(), {w, h, L} = s, dst = G.createTexture(), bind = () => { G.activeTexture(G.TEXTURE0); G.bindTexture(G.TEXTURE_2D, dst); };
+  bind(); G.texStorage2D(G.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, srgb ? G.SRGB8_ALPHA8 : G.RGBA8, w, h); G.texParameteri(G.TEXTURE_2D, G.TEXTURE_MIN_FILTER, G.LINEAR_MIPMAP_LINEAR); G.texParameteri(G.TEXTURE_2D, G.TEXTURE_MAG_FILTER, G.LINEAR); for (const k of [G.TEXTURE_WRAP_S, G.TEXTURE_WRAP_T]) G.texParameteri(G.TEXTURE_2D, k, G.CLAMP_TO_EDGE); const an = r.capabilities.getMaxAnisotropy(); if (an > 1) G.texParameterf(G.TEXTURE_2D, 0x84FE, Math.min(anisotropy, an));
+  for (let i = 0; i < L.length; i++) { bind(); G.pixelStorei(G.UNPACK_FLIP_Y_WEBGL, false); G.pixelStorei(G.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); G.pixelStorei(G.UNPACK_COLORSPACE_CONVERSION_WEBGL, G.NONE); G.pixelStorei(G.UNPACK_ALIGNMENT, 4); G.texSubImage2D(G.TEXTURE_2D, 0, 0, i * ROWS, w, L[i].height, G.RGBA, G.UNSIGNED_BYTE, L[i]); L[i].close(); r.resetState(); yield 1; }
+  bind(); G.generateMipmap(G.TEXTURE_2D); r.resetState(); const t = new T.ExternalTexture(dst); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.flipY = false; t.addEventListener('dispose', () => { if (t.sourceTexture) G.deleteTexture(t.sourceTexture); t.sourceTexture = null; }); out(t); }
 export const pack = {
+  strips, flow,
   on: false, job,
   // only where the extension exists and a picture really comes out as it went in
   async init(r, want) { R = r; gl = r.getContext(); if (!want) return false; try { ext = gl.getExtension('WEBGL_compressed_texture_astc'); if (!ext || !T.ExternalTexture) return false; setup(); this.on = true; if (!await this.check()) throw Error('compressed picture differs'); } catch (e) { console.warn('[pack]', e.message || e); this.on = false; R.resetState(); } return this.on; },
