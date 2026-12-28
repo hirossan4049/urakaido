@@ -63,3 +63,4 @@ button{font:inherit;color:inherit;background:#1d1a16;border:1px solid #6b604f;mi
 #hint{position:absolute;left:50%;top:calc(96px + var(--st));transform:translateX(-50%);font-size:17px;background:#14120fd9;border-left:3px solid var(--amber);padding:8px 18px;opacity:0;max-width:90vw}#hint.on{opacity:1}#hint b{color:var(--amber)}.touch #hint{font-size:14px}
 @media (orientation:portrait){.touch #hint{top:calc(290px + var(--st));width:92vw}}
 .talking #sub{display:none}
+#auto{display:none}.playing #auto{display:block;position:fixed;z-index:6;right:calc(14px + var(--sr));top:calc(140px + var(--st));min-height:0;padding:3px 10px;font-size:13px;background:#14120f99;opacity:.75}.playing #auto.on{opacity:1;background:#ffb52e;color:#14120f}#auto kbd{margin-right:6px}.touch #auto kbd{display:none}.touch.playing #auto{top:calc(150px + var(--st));padding:6px 12px}

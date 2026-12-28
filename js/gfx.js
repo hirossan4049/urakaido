@@ -63,4 +63,4 @@ export function fx(m, extra) {
 export const quality = {level: 2, shadow: 2048, dpr: 1, msaa: 4, ao: true, texR: 150, geoR: 190, peds: 26, cars: 16, view: 900, splats: 1};
 export function setQuality(l) { Object.assign(quality, {level: l}, [
   {shadow: 1024, dpr: .8, msaa: 0, ao: false, texR: 75, geoR: 100, peds: 12, cars: 8, splats: .35}, {shadow: 1536, dpr: 1, msaa: 2, ao: false, texR: 105, geoR: 140, peds: 18, cars: 12, splats: .7},
-  {shadow: 2048, dpr: 1.5, msaa: 4, ao: true, texR: 190, geoR: 190, peds: 34, cars: 16, splats: 1}, {shadow: 4096, dpr: 2, msaa: 4, ao: true, texR: 300, geoR: 260, peds: 44, cars: 22, splats: 1}][l]); }
+  {shadow: 2048, dpr: 1.75, msaa: 4, ao: true, texR: 280, geoR: 220, peds: 34, cars: 16, splats: 1}, {shadow: 4096, dpr: 2, msaa: 4, ao: true, texR: 300, geoR: 260, peds: 44, cars: 22, splats: 1}][l]); }

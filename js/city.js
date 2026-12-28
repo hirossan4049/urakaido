@@ -212,7 +212,7 @@ export const city = {
     for (const g of this.farLumps) { const d = hyp(rect(g.s, x, z), y === undefined ? 0 : Math.max(0, y - 60)), on = d > (y === undefined ? 700 : 1100); g.m.geometry = y === undefined || !quality.level ? g.foot : g.air; if (on !== g.on) { g.on = g.m.visible = on; for (const m of g.L) on ? m.layers.disable(0) : m.layers.enable(0); } }
     for (const m of this.fars) { const d = hyp(rect(m.s, x, z), y === undefined ? 0 : Math.max(0, y - 60)), k = y === undefined ? 1.5 : 1; m.geometry = m.lod[!quality.level || d * k > 1100 ? 2 : d * k > 420 ? 1 : 0]; }
     for (const m of this.fill) { const d = hyp(m.cx - x, m.cz - z); m.visible = d < quality.view; d < 160 ? m.layers.enable(1) : m.layers.disable(1); }
-    want.sort((a, b) => a.w - b.w); while (this.busy < (max > 1 ? 5 : 3) && this.queue.length < 12 && want.length) this.stream(want.shift()); return want.length + this.busy + this.queue.length; },
+    want.sort((a, b) => a.w - b.w); while (this.busy < (max > 1 ? 6 : 5) && this.queue.length < 12 && want.length) this.stream(want.shift()); return want.length + this.busy + this.queue.length; },
   ready(r = 40, p) { return this.S.every(o => o.d > r || o.st === 2); },
 };
 { // depth pass reads the quantised positions directly
