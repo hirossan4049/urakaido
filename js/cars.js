@@ -1,6 +1,6 @@
 // original vehicle designs, lofted from a side profile and painted by projected decals
 import * as T from 'three';
-import {clamp, lerp, rng, get, decV, decI, canvasTex} from './util.js';
+import {clamp, lerp, rng, get, decV, decI, canvasTex} from './util.js'; import {pack} from './pack.js';
 import {fx, U} from './gfx.js';
 // top: roof/hood outline rear->front [z, y];  belt: shoulder line;  cab: [rearGlassBase, rearRoof, frontRoof, cowl]
 export const TYPES = {
@@ -90,6 +90,8 @@ function interior(d) { const G = [], [a, b, e, f] = d.cab, zD = lerp(e, f, .75),
   if (d.taxi) G.push([box(.5, .13, .16, 0, d.H + .1, -.1), 0xe9e2c4, .4]); return merge(G); }
 const kit = {}; export const paints = () => kit;
 export function build(name) { if (kit[name]) return kit[name]; const d = {...TYPES[name], name}, {g, O} = shell(d, d.box ? 40 : 90, 3), D = decals(name, d, O), lo = shell(d, 26, 1).g; return kit[name] = {d, g, D, lo, int: interior(d), farM: carMat(d, D, false, true), glassM: carMat(d, D, true)}; }
+// the drawings (32 MB per model) go to the GPU, the canvases are given back
+export async function slim(name) { const k = build(name); for (const c of ['c', 'm']) { const t = k.D[c], v = t.image; if (!v) continue; if (pack.on) { const p = k.D[c] = await pack.make(v, {srgb: c === 'c', anisotropy: 8}); for (const m of [k.farM, k.glassM]) m.userData.u[c === 'c' ? 'dC' : 'dM'].value = p; t.dispose(); } else t.onUpdate = () => { v.width = v.height = 0; t.onUpdate = null; }; } }
 const lampG = new T.PlaneGeometry(1, 1);
 export function makeCar(name, color) { if (name === 'hero') return makeHero(color); const k = build(name), d = k.d, o = new T.Group(), bm = carMat(d, k.D, false); bm.userData.u.uPaint.value.set(color ?? d.cols[Math.random() * d.cols.length | 0]); const body = new T.Mesh(k.g, bm), glass = new T.Mesh(k.g, k.glassM), int = new T.Mesh(k.int, propMat), sus = new T.Group(); body.castShadow = body.receiveShadow = int.castShadow = true; glass.renderOrder = 2; sus.add(body, int, glass); o.add(sus);
   const W = []; for (const [i, z] of d.wb.entries()) for (const s of [1, -1]) { const st = new T.Group(), w = new T.Mesh(wheel(), propMat); w.scale.set(1.12, d.r, d.r); w.castShadow = true; st.position.set(s * (d.W / 2 - .12), d.r, z); st.add(w); o.add(st); W.push({st, w, front: i === 1}); }

@@ -1,10 +1,11 @@
 // collision + navigation: a 0.5 m height raster and the auto-extracted street graph
-import {get, bitmap, clamp, hyp} from './util.js';
+import {get, bitmap, alone, clamp, hyp} from './util.js';
+const fr = Math.fround;
 export const nav = {
   async load(dir, M) {
-    const n = this.n = M.nav, b = await bitmap(dir + '/nav.png'), c = document.createElement('canvas'); c.width = n.w; c.height = n.h; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(b, 0, 0);
-    const d = g.getImageData(0, 0, n.w, n.h).data; this.H = new Float32Array(n.w * n.h); this.F = new Uint8Array(n.w * n.h);
-    for (let i = 0; i < this.H.length; i++) { this.H[i] = n.base + ((d[i * 4] << 8) + d[i * 4 + 1]) / 100; this.F[i] = d[i * 4 + 2]; }
+    const n = this.n = M.nav; this.Q = new Uint16Array(n.w * n.h); this.F = new Uint8Array(n.w * n.h); this.b = n.base; // heights in cm above the base
+    await alone(async () => { const b = await bitmap(dir + '/nav.png'), S = 256, c = document.createElement('canvas'); c.width = n.w; c.height = S; const g = c.getContext('2d', {willReadFrequently: true}); g.globalCompositeOperation = 'copy'; // in strips: the whole picture is 55 MB, three times over
+      for (let y = 0, i = 0; y < n.h; y += S) { g.drawImage(b, 0, -y); const h = Math.min(S, n.h - y), d = g.getImageData(0, 0, n.w, h).data; for (let k = 0, e = n.w * h * 4; k < e; k += 4, i++) { this.Q[i] = (d[k] << 8) + d[k + 1]; this.F[i] = d[k + 2]; } } b.close(); c.width = c.height = 0; });
     this.x0 = n.x0; this.z0 = n.z0; this.c = n.cell; this.w = n.w; this.h = n.h;
     this.road = this.graph(M.roads); this.walk = this.graph(M.walks); this.region(); this.settle(); },
   // can a car body slide straight from a to b?
@@ -17,28 +18,28 @@ export const nav = {
   graph(G) { const N = G.nodes.map(([x, z], i) => ({i, x, z, e: []})); const E = G.edges.map((e, i) => { const p = e.p, s = [0]; for (let k = 1; k < p.length; k++) s.push(s[k - 1] + hyp(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])); const o = {i, a: e.a, b: e.b, w: e.w, p, s, L: s[s.length - 1], n: e.n}; return o; });
     for (const e of E) { N[e.a].e.push(e); N[e.b].e.push(e); } return {N, E}; },
   // playable region = the connected component of ground cells that contains most streets
-  region() { const {w, h, F} = this, id = new Int32Array(w * h), cnt = [0], st = new Int32Array(w * h); let k = 0;
-    for (let i = 0; i < id.length; i++) if ((F[i] & 3) === 3 && !id[i]) { k++; let n = 0, sp = 0; st[sp++] = i; id[i] = k; while (sp) { const j = st[--sp], x = j % w; n++; for (const q of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (q >= 0 && q < id.length && !id[q] && (F[q] & 3) === 3) { id[q] = k; st[sp++] = q; } } cnt.push(n); }
-    let best = 1; cnt.forEach((n, i) => { if (n > cnt[best]) best = i; }); const mn = new Uint8Array(w * h); for (let i = 0; i < mn.length; i++) mn[i] = id[i] === best ? 1 : 0; this.main = i => mn[i] === 1; const ok = n => { const i = this.idx(n.x, n.z); for (const d of [0, 1, -1, 2, -2]) for (const e of [0, 1, -1, 2, -2]) if (this.main(i + d + e * w)) return true; return false; };
+  region() { const {w, h, F} = this, N = w * h, id = new Uint8Array(N); let st = new Int32Array(1 << 18), best = -1, most = 0;
+    const fill = (i, v) => { let n = 0, sp = 0; st[sp++] = i; id[i] = v; while (sp) { const j = st[--sp], x = j % w; n++; if (sp + 4 > st.length) { const s = new Int32Array(st.length * 2); s.set(st); st = s; } let q; if (x && !(id[q = j - 1] & v) && (F[q] & 3) === 3) { id[q] |= v; st[sp++] = q; } if (x < w - 1 && !(id[q = j + 1] & v) && (F[q] & 3) === 3) { id[q] |= v; st[sp++] = q; } if ((q = j - w) >= 0 && !(id[q] & v) && (F[q] & 3) === 3) { id[q] |= v; st[sp++] = q; } if ((q = j + w) < N && !(id[q] & v) && (F[q] & 3) === 3) { id[q] |= v; st[sp++] = q; } } return n; };
+    for (let i = 0; i < N; i++) if ((F[i] & 3) === 3 && !id[i]) { const n = fill(i, 1); if (n > most) { most = n; best = i; } } if (best >= 0) fill(best, 2); st = null; this.main = i => (id[i] & 2) === 2; const ok = n => { const i = this.idx(n.x, n.z); for (const d of [0, 1, -1, 2, -2]) for (const e of [0, 1, -1, 2, -2]) if (this.main(i + d + e * w)) return true; return false; };
     for (const G of [this.road, this.walk]) { G.E = G.E.filter(e => ok(G.N[e.a]) && ok(G.N[e.b])); for (const n of G.N) { n.e = []; } for (const e of G.E) { G.N[e.a].e.push(e); G.N[e.b].e.push(e); } G.live = G.N.filter(n => n.e.length);
       // keep the biggest connected street network so every route is reachable
       const seen = new Map(); let bk = 0, bn = 0; G.live.forEach(n => { if (seen.has(n)) return; const q = [n]; seen.set(n, n.i); let c = 0; while (q.length) { const m = q.pop(); c++; for (const e of m.e) { const o = G.N[e.a === m.i ? e.b : e.a]; if (!seen.has(o)) { seen.set(o, n.i); q.push(o); } } } if (c > bn) { bn = c; bk = n.i; } }); G.live = G.live.filter(n => seen.get(n) === bk); G.E = G.E.filter(e => seen.get(G.N[e.a]) === bk); } },
   idx(x, z) { const i = clamp((x - this.x0) / this.c | 0, 0, this.w - 1), j = clamp((z - this.z0) / this.c | 0, 0, this.h - 1); return j * this.w + i; },
-  flag(x, z) { return this.F[this.idx(x, z)]; }, raw(x, z) { return this.H[this.idx(x, z)]; },
+  flag(x, z) { return this.F[this.idx(x, z)]; }, raw(x, z) { return fr(this.b + this.Q[this.idx(x, z)] / 100); }, hgt(i) { return fr(this.b + this.Q[i] / 100); },
   // height for something standing at y: smooth over walkable steps, ignores walls
   y(x, z, y = 1e9, step = .6) { const u = (x - this.x0) / this.c - .5, v = (z - this.z0) / this.c - .5, i = clamp(Math.floor(u), 0, this.w - 2), j = clamp(Math.floor(v), 0, this.h - 2), a = u - i, b = v - j, k = j * this.w + i, c = this.raw(x, z); let s = 0, t = 0;
-    for (const [q, w] of [[k, (1 - a) * (1 - b)], [k + 1, a * (1 - b)], [k + this.w, (1 - a) * b], [k + this.w + 1, a * b]]) { const h = this.H[q]; if (this.F[q] & 1 && Math.abs(h - c) < step && h < y + step) { s += h * w; t += w; } } return t > .01 ? s / t : c; },
-  solid(x, z, y) { const i = this.idx(x, z); return !(this.F[i] & 1) || this.H[i] > y; },
+    for (const [q, w] of [[k, (1 - a) * (1 - b)], [k + 1, a * (1 - b)], [k + this.w, (1 - a) * b], [k + this.w + 1, a * b]]) { const h = fr(this.b + this.Q[q] / 100); if (this.F[q] & 1 && Math.abs(h - c) < step && h < y + step) { s += h * w; t += w; } } return t > .01 ? s / t : c; },
+  solid(x, z, y) { const i = this.idx(x, z); return !(this.F[i] & 1) || fr(this.b + this.Q[i] / 100) > y; },
   // slim obstacles (poles, lamps, vending machines) that the raster cannot hold
   posts: new Map(), post(x, z, r) { const k = (x >> 3) + ',' + (z >> 3); (this.posts.get(k) || this.posts.set(k, []).get(k)).push([x, z, r]); },
   pushPosts(p, r) { let hit = null; const i = p.x >> 3, j = p.z >> 3; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [x, z, q] of this.posts.get((i + a) + ',' + (j + b)) || []) { const dx = p.x - x, dz = p.z - z, d = hyp(dx, dz) || .01, R = r + q; if (d < R) { p.x += dx / d * (R - d); p.z += dz / d * (R - d); hit = {x: dx / d, z: dz / d, d: R - d}; } } return hit; },
   // push a circle out of every cell higher than `top`; returns the normal of the push or null
   push(p, r, top) { let hit = this.pushPosts(p, r); const c = this.c;
     for (let it = 0; it < 3; it++) { let bx = 0, bz = 0, bd = 0; const i0 = Math.floor((p.x - r - this.x0) / c), i1 = Math.floor((p.x + r - this.x0) / c), j0 = Math.floor((p.z - r - this.z0) / c), j1 = Math.floor((p.z + r - this.z0) / c);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * this.w + i; if (i >= 0 && j >= 0 && i < this.w && j < this.h && this.F[k] & 1 && this.H[k] <= top) continue;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * this.w + i; if (i >= 0 && j >= 0 && i < this.w && j < this.h && this.F[k] & 1 && fr(this.b + this.Q[k] / 100) <= top) continue;
         const x = this.x0 + i * c, z = this.z0 + j * c, nx = clamp(p.x, x, x + c), nz = clamp(p.z, z, z + c); let dx = p.x - nx, dz = p.z - nz, d = hyp(dx, dz); if (d >= r) continue; if (d < 1e-4) { dx = p.x - (x + c / 2) || .01; dz = p.z - (z + c / 2) || .01; const q = hyp(dx, dz); dx /= q; dz /= q; d = -c / 2; } else { dx /= d; dz /= d; } if (r - d > bd) { bd = r - d; bx = dx; bz = dz; } }
       if (!bd) break; p.x += bx * bd; p.z += bz * bd; hit = {x: bx, z: bz, d: bd}; } return hit; },
-  ray(o, d, max, step = .3) { for (let t = step; t < max; t += step) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, i = this.idx(x, z); if (this.F[i] & 1 && this.H[i] > y) return Math.max(0, t - step * .5); } return max; },
+  ray(o, d, max, step = .3) { for (let t = step; t < max; t += step) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, i = this.idx(x, z); if (this.F[i] & 1 && fr(this.b + this.Q[i] / 100) > y) return Math.max(0, t - step * .5); } return max; },
   at(e, s, side = 0) { s = clamp(s, 0, e.L); let k = 1; while (k < e.s.length - 1 && e.s[k] < s) k++; const a = e.p[k - 1], b = e.p[k], l = e.s[k] - e.s[k - 1] || 1, t = (s - e.s[k - 1]) / l, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l; return {x: a[0] + (b[0] - a[0]) * t - dz * side, z: a[1] + (b[1] - a[1]) * t + dx * side, dx, dz}; },
   // edges by 32 m square, so that looking for the closest street does not walk over the whole town. rebuilt when the edge list or the geometry changes
   grid(G) { const c = 32, g = new Map(); G.E.forEach(e => { for (let k = 1; k < e.p.length; k++) { const a = e.p[k - 1], b = e.p[k], i1 = Math.floor(Math.max(a[0], b[0]) / c), j1 = Math.floor(Math.max(a[1], b[1]) / c); for (let i = Math.floor(Math.min(a[0], b[0]) / c); i <= i1; i++) for (let j = Math.floor(Math.min(a[1], b[1]) / c); j <= j1; j++) { const q = i * 4096 + j; let L = g.get(q); if (!L) g.set(q, L = []); if (L[L.length - 2] !== e || L[L.length - 1] !== k) L.push(e, k); } } }); G.gE = G.E; G.gn = G.E.length; return G.g = g; },

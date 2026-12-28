@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {pack} from './pack.js';
 import {MeshoptDecoder} from '../vendor/meshopt_decoder.mjs';
 export const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 export const TAU = Math.PI * 2, wrap = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, angDamp = (a, b, k, dt) => a + wrap(b - a) * (1 - Math.exp(-k * dt));
@@ -12,10 +13,19 @@ export async function get(url, type = 'arrayBuffer') {
   for (let i = 0; ; i++) try { const r = await fetch(url); if (!r.ok) throw Error(url + ' ' + r.status);
     if (!progress.on || !r.body) return await r[type]();
     const rd = r.body.getReader(), ch = []; for (;;) { const {done, value} = await rd.read(); if (done) break; ch.push(value); bytes += value.length; progress.on(bytes); }
+    if (type === 'arrayBuffer') { const out = new Uint8Array(ch.reduce((a, c) => a + c.length, 0)); let o = 0; ch.forEach((c, i) => { out.set(c, o); o += c.length; ch[i] = null; }); return out.buffer; }
     return await new Response(new Blob(ch))[type](); } catch (e) { if (i > 2) throw e; await new Promise(r => setTimeout(r, 500 * (i + 1))); }
 }
-export async function bitmap(url, o = {}) { let b = await get(url, 'blob'); if (b.type !== 'image/webp' && url.endsWith('.webp')) b = b.slice(0, b.size, 'image/webp'); return createImageBitmap(b, {premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...o}); }
-export function tex(img, o = {}) { const t = new T.Texture(img); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; Object.assign(t, o); t.needsUpdate = true; return t; }
+// phones: heavy jobs (unpacking a 4096 px picture takes 64 MB) run one at a time, so their peaks do not add up
+let line = Promise.resolve(); export const alone = f => { if (!lean.on) return f(); const p = line.then(f); line = p.catch(() => {}); return p; }; export const lean = {on: false};
+export const picture = async url => { const b = await get(url, 'blob'); return b.type !== 'image/webp' && url.endsWith('.webp') ? b.slice(0, b.size, 'image/webp') : b; };
+export const decode = (b, o = {}) => createImageBitmap(b, {premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...o});
+export const bitmap = async (url, o) => decode(await picture(url), o);
+// picture file -> texture. The unpacked picture is given back as soon as the GPU has it
+export async function photo(url, size, o = {}) { const b = await picture(url); return alone(async () => { const i = await decode(b, size); if (pack.on) return pack.make(i, o); const t = tex(i, o); if (lean.on) lean.R.initTexture(t); return t; }); }
+export function tex(img, o = {}) { const t = new T.Texture(img); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; Object.assign(t, o); t.needsUpdate = true; if (img instanceof ImageBitmap) t.onUpdate = () => { img.close(); t.onUpdate = null; }; return t; }
+// vertices and indices live on the GPU; the copy on this side goes once it is there
+export const gone = g => { const f = function () { this.array = null; }; for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data || a).onUploadCallback = f; return g; };
 export function canvasTex(w, h, draw, o = {}) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; Object.assign(t, o); return t; }
 
 // geometry decompression: wasm when allowed, off the main path otherwise
