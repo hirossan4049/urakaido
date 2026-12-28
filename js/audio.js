@@ -1,4 +1,4 @@
-// audio.js — WebAudio engine. Recorded sounds (sfx/*.mp3) for the big moments; everything else, and every fallback, is synthesised here.
+// audio.js — WebAudio engine. Recorded sounds (sound.pak) for the big moments; everything else, and every fallback, is synthesised here.
 // Signal flow: sfx / amb / music buses (+ one shared reverb) -> master gain -> compressor -> soft ceiling -> out
 const TAU = Math.PI * 2, LOOKAHEAD = .25, MAX_VOICES = 32, MAX_ENGINES = 6;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, mod = (a, n) => ((a % n) + n) % n;
@@ -79,8 +79,9 @@ const BUF = {
 const S = name => cache[name] ||= BUF[name]();
 // recordings: fetched while the title screen loads, decoded once audio may start. Until then (or if missing) the synth version plays
 const REC = {}, LOOPS = {heliout: 18, heliin: 18, rain: 26, piano: 19.2, battle: 25.6};
-const files = globalThis.fetch ? ['heliout', 'heliin', 'punch1', 'punch2', 'punch3', 'heavy', 'whoosh', 'taiko', 'battle', 'piano', 'pistol', 'shotgun', 'crash', 'explosion', 'thunder', 'rain'].map(n => [n, fetch(`sfx/${n}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]) : [];
-const decodeAll = async () => { for (const [n, p] of files) { const b = await p; if (b && !REC[n]) try { REC[n] = await ctx.decodeAudioData(b.slice(0)); if (n === 'taiko') cache.taiko = REC[n]; } catch (e) { audio._err = e; } } };
+const unpack = b => { const a = new Uint8Array(b, 4); for (let i = 0; i < a.length; i++) a[i] ^= Math.imul(i, 2654435761) + 0x9d2c5680 >>> 24; const n = new DataView(b).getUint32(4, true); let o = 8 + n; return JSON.parse(new TextDecoder().decode(a.subarray(4, 4 + n))).map(([k, l]) => [k, b.slice(o, o += l)]); };
+const pak = globalThis.fetch ? fetch('sound.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? unpack(b) : []).catch(() => []) : [];
+const decodeAll = async () => { for (const [n, b] of await pak) if (!REC[n]) try { REC[n] = await ctx.decodeAudioData(b); if (n === 'taiko') cache.taiko = REC[n]; } catch (e) { audio._err = e; } };
 const recLoop = n => { const s = loop(REC[n]); s.loopStart = .25; s.loopEnd = .25 + LOOPS[n]; return s; };
 /** Which recording stands in for an effect: (loudness, pitch) -> [file, gain, rate] or null for the synth */
 const TAKE = {pistol: () => ['pistol', .9, 1], smg: () => ['pistol', .8, 1.18], shotgun: () => ['shotgun', 1.1, 1], explosion: () => ['explosion', 1, 1], thunder: () => ['thunder', 1.1, 1], whoosh: () => ['whoosh', 1, 1], crash: k => k > .4 ? ['crash', .9, 1] : null, punch: (k, p) => p < .85 ? ['heavy', 1.5, 1.2] : [pick(['punch1', 'punch2', 'punch3']), 1.15, 1]};
