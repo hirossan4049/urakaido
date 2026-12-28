@@ -9,8 +9,10 @@ export const rand = (a = 1, b) => b === undefined ? Math.random() * a : a + Math
 export const hyp = (x, z) => Math.sqrt(x * x + z * z);
 
 let bytes = 0; export const progress = {on: null, get bytes() { return bytes; }};
+/** version of the map: keeps a browser from mixing old and new map files after an update */
+export const stamp = {v: ''};
 export async function get(url, type = 'arrayBuffer') {
-  for (let i = 0; ; i++) try { const r = await fetch(url); if (!r.ok) throw Error(url + ' ' + r.status);
+  for (let i = 0; ; i++) try { const r = await fetch(/^map\/(?!map\.json)/.test(url) && stamp.v ? url + '?v=' + stamp.v : url, url === 'map/map.json' ? {cache: 'no-cache'} : {}); if (!r.ok) throw Error(url + ' ' + r.status);
     if (!progress.on || !r.body) return await r[type]();
     const rd = r.body.getReader(), ch = []; for (;;) { const {done, value} = await rd.read(); if (done) break; ch.push(value); bytes += value.length; progress.on(bytes); }
     if (type === 'arrayBuffer') { const out = new Uint8Array(ch.reduce((a, c) => a + c.length, 0)); let o = 0; ch.forEach((c, i) => { out.set(c, o); o += c.length; ch[i] = null; }); return out.buffer; }
