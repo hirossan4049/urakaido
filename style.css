@@ -68,3 +68,4 @@ button{font:inherit;color:inherit;background:#1d1a16;border:1px solid #6b604f;mi
 #mapbox #area:not(:empty){display:block;position:absolute;left:6px;top:4px;font-size:12px;font-weight:600;color:#f3ede1;text-shadow:0 1px 3px #000,0 0 2px #000;white-space:nowrap}
 #card.cap,#card.cap *{text-shadow:0 0 3px #000,0 1px 10px #000c,0 0 22px #0009}
 .touch.riding #speed{bottom:calc(12px + var(--sb))}
+#goal b, #goal em { white-space: nowrap; }

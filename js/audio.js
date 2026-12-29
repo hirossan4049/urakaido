@@ -32,7 +32,7 @@ function run(src, t0, t1, nodes, v, bye) {
 // ---------------------------------------------------------------- pre-rendered buffers (lazy, cached)
 const cache = {};
 function render(sec, fn, ch = 1) {                                  // fn(t, sampleIndex, channel) -> sample
-  const sr = ctx.sampleRate, n = Math.floor(sec * sr), b = ctx.createBuffer(ch, n, sr);
+  const sr = ctx?.sampleRate || 48000, n = Math.floor(sec * sr), b = new AudioBuffer({length: n, numberOfChannels: ch, sampleRate: sr});
   for (let c = 0; c < ch; c++) { const d = b.getChannelData(c), f = fn(c, sr); for (let i = 0; i < n; i++) d[i] = f(i / sr, i); }
   return b;
 }
@@ -41,7 +41,7 @@ const hp = (k = .85) => { let a = 0, b = 0, x1 = 0, y1 = 0; return x => { a = k 
 const lpf = k => { let a = 0; return x => a += (x - a) * k; };
 /** Loopable texture made from many short grains, wrapped around the loop point. */
 function grains(sec, list, ch = 2) {
-  const sr = ctx.sampleRate, n = Math.floor(sec * sr), b = ctx.createBuffer(ch, n, sr), chs = [...Array(ch)].map((_, c) => b.getChannelData(c));
+  const sr = ctx?.sampleRate || 48000, n = Math.floor(sec * sr), b = new AudioBuffer({length: n, numberOfChannels: ch, sampleRate: sr}), chs = [...Array(ch)].map((_, c) => b.getChannelData(c));
   for (const [at, dur, g, p, fn] of list) for (let i = 0, m = Math.floor(dur * sr), o = Math.floor(at * sr); i < m; i++) { const s = fn(i / sr, i / m) * g, j = (i + o) % n; chs[0][j] += s * (1 - p); if (ch > 1) chs[1][j] += s * p; }
   return b;
 }
@@ -79,10 +79,13 @@ const BUF = {
 const S = name => cache[name] ||= BUF[name]();
 // recordings: fetched while the title screen loads, decoded once audio may start. Until then (or if missing) the synth version plays
 const REC = {}, bars = (bpm, n) => n * 240 / bpm, LOOPS = {heliout: 18, heliin: 18, rain: 26, piano: 19.2, battle: 25.6, idle: 6, drive: 5, bus: 6, skid: 1.7, bike: 8, siren: 13.6069, cityday: 30, citynight: 30,
+  metal: bars(170, 12), heavyg: bars(90, 8), dark: 28, tail: 24, noir: bars(65, 8), warm: bars(88, 8), warm2: bars(75, 8), comic: bars(114, 8), pizz: bars(90, 8), ending: 16, koto: bars(140, 8), soft: bars(110, 8), night: bars(105, 8), race: bars(170, 16), jazz1: 25.6, jazz2: bars(118, 16), jazz3: bars(72, 8), city1: bars(105, 12), city2: bars(105, 12), city3: bars(102, 13), final: bars(144, 16), station: 11, river: 9,
   pop1: bars(102, 12), pop2: bars(105, 12), lofi1: bars(85, 8), lofi2: bars(90, 8), tech1: 12.8, tech2: 12.8, dub: bars(122, 16), chase: bars(172, 16), flight: bars(78, 8)};
 // music is decoded only while it is needed: half a minute of stereo takes 10 MB of memory
-const MUSIC = new Set(['piano', 'battle', 'chase', 'flight', 'pop1', 'pop2', 'lofi1', 'lofi2', 'tech1', 'tech2', 'dub']), busy = {};
-const need = n => REC[n] ? Promise.resolve(REC[n]) : busy[n] ||= pak.then(L => { const b = L.find(x => x[0] === n)?.[1]; return b ? ctx.decodeAudioData(b.slice(0)) : null; }).then(b => { delete busy[n]; return b && (REC[n] = b); }).catch(e => { delete busy[n]; audio._err = e; return null; });
+const MUSIC = new Set(['piano', 'battle', 'chase', 'flight', 'pop1', 'pop2', 'lofi1', 'lofi2', 'tech1', 'tech2', 'dub', 'metal', 'heavyg', 'dark', 'tail', 'noir', 'warm', 'warm2', 'comic', 'pizz', 'ending', 'koto', 'soft', 'night', 'race', 'jazz1', 'jazz2', 'jazz3', 'city1', 'city2', 'city3', 'final']), busy = {};
+const need = n => REC[n] ? Promise.resolve(REC[n]) : busy[n] ||= pak.then(async L => { const f = q => q.find(x => x[0] === n)?.[1], b = f(L) || f(await late()); return b ? ctx.decodeAudioData(b.slice(0)) : null; }).then(b => { delete busy[n]; return b && (REC[n] = b); }).catch(e => { delete busy[n]; audio._err = e; return null; });
+// the larger part of the music is fetched only after the start
+let lateP = null; const late = () => lateP ||= globalThis.fetch ? fetch('music.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? unpack(b) : []).catch(() => []) : Promise.resolve([]);
 const forget = keep => { for (const n of MUSIC) if (!keep.includes(n)) delete REC[n]; };
 const unpack = b => { const a = new Uint8Array(b, 4); for (let i = 0; i < a.length; i++) a[i] ^= Math.imul(i, 2654435761) + 0x9d2c5680 >>> 24; const n = new DataView(b).getUint32(4, true); let o = 8 + n; return JSON.parse(new TextDecoder().decode(a.subarray(4, 4 + n))).map(([k, l]) => [k, b.slice(o, o += l)]); };
 const pak = globalThis.fetch ? fetch('sound.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? unpack(b) : []).catch(() => []) : Promise.resolve([]);
@@ -91,6 +94,7 @@ const recLoop = n => { const s = loop(REC[n]); s.loopStart = .25; s.loopEnd = .2
 /** Which recording stands in for an effect: (loudness, pitch) -> [file, gain, rate] or null for the synth */
 const TAKE = {pistol: () => ['pistol', .9, 1], smg: () => ['pistol', .8, 1.18], shotgun: () => ['shotgun', 1.1, 1], explosion: () => ['explosion', 1, 1], thunder: () => ['thunder', 1.1, 1], whoosh: () => ['whoosh', 1, 1], crash: k => k > .4 ? ['crash', .9, 1] : null, reload: () => ['reload', 1.1, 1], empty: () => ['empty', 1, 1], hit: () => ['hit', 1.1, 1], land: () => ['land', 1, 1], ricochet: () => ['ricochet', 1.2, 1], glass: () => ['glass', 1.2, 1], step: () => [pick(['step1', 'step2', 'step3']), 1.2, rnd(.92, 1.08)],
   door: () => ['door', 1, 1], horn: () => ['horn', 1, 1], cash: () => ['cash', 1.4, 1], vend: () => ['vend', 3.2, 1], ui: () => ['ui', .5, 1], pickup: () => ['pickup', 1.2, 1], checkpoint: () => ['check', 1.2, 1], missionPass: () => ['win', 1.1, 1], missionFail: () => ['lose', 1, 1], bell: () => ['bell', 1, 1],
+  train: () => ['train', 1.6, 1], crow: () => ['crow', .8, 1], gust: () => ['gust', .8, 1], flap: () => ['flap', .8, 1], plane: () => ['plane', 1.2, 1],
   jump: () => ['jump', .7, 1], wanted: () => ['wanted', .9, 1], missionStart: () => ['start', 1.2, 1],
   scream: (k, p) => p < 1 ? [pick(['pain1', 'pain2']), .8, 1 / p] : ['scream', .55, 1 / p], pain: () => [pick(['pain1', 'pain2']), .8, 1], effort: () => [pick(['effort1', 'effort1', 'effort2']), .6, 1], grab: () => ['grab', 1.3, 1], block: () => ['block', .9, 1], hood: () => ['hood', 1.1, 1], scuff: () => ['scuff', .8, 1], punch: (k, p) => p < .85 ? ['heavy', 1.5, 1.2] : [pick(['punch1', 'punch2', 'punch3']), 1.15, 1]};
 function take(name, v, k) { const q = TAKE[name]?.(k, v.p); if (!q || !REC[q[0]]) return false; const n = ctx.createBufferSource(), rate = q[2] * v.p * rnd(.95, 1.05), e = gain(q[1], v.in); n.buffer = REC[q[0]]; n.playbackRate.value = rate; n.connect(e); run(n, v.t, v.t + n.buffer.duration / rate, [e], v); return true; }
@@ -129,6 +133,8 @@ const drive = (v, k) => { const n = shaper(k, v.in); v.nodes.push(n); return n; 
 
 // ---------------------------------------------------------------- one-shots:  name: [gain, refDistance, reverbSend, minGap, build(v, vol)]
 const SFX = {
+  // recordings only: silent until the file is there
+  train: [1, 34, 0, 9, () => {}], crow: [.7, 22, .15, .2, () => {}], gust: [.7, 16, 0, 1.5, () => {}], flap: [.7, 10, .05, .8, () => {}], plane: [.55, 900, 0, 20, () => {}],
   pistol: [.8, 16, .35, .02, v => { const d = drive(v, 3); burst(v, 'white', 'highpass', 2600, 1200, .035, .8, {dst: d}); burst(v, 'white', 'lowpass', 5200, 320, .19, .75, {dst: d}); tone(v, 'sine', 210, 48, .14, .8, {dst: d}); burst(v, 'pink', 'lowpass', 1100, 180, .55, .3, {at: .03}); tone(v, 'square', 2900, 2100, .018, .05, {at: .07}); }],
   smg: [.62, 15, .28, .02, v => { v.p *= rnd(.95, 1.06); const d = drive(v, 3); burst(v, 'white', 'highpass', 3000, 1600, .022, .7, {dst: d}); burst(v, 'white', 'lowpass', 4600, 500, .11, .75, {dst: d}); tone(v, 'triangle', 240, 70, .075, .6, {dst: d}); burst(v, 'pink', 'lowpass', 900, 200, .3, .22, {at: .02}); }],
   shotgun: [1, 20, .5, .02, v => { const d = drive(v, 4); burst(v, 'white', 'highpass', 1800, 700, .05, .8, {dst: d}); burst(v, 'white', 'lowpass', 3800, 150, .36, 1, {dst: d}); tone(v, 'sine', 160, 34, .3, 1, {dst: d}); burst(v, 'pink', 'lowpass', 800, 110, .9, .45, {at: .04}); for (const at of [.46, .6]) { burst(v, 'white', 'bandpass', 2300, 1500, .05, .22, {at, q: 2}); metal(v, [820, 1390], .06, .06, at); } }],
@@ -395,7 +401,7 @@ const ST = [
       if ((full || sec === 'bridge') && i % 8 > 1) for (const n of c.tune(song.mv, 72)) on(n.s, t => syn([b.dry, b.echo, b.wet], t, mtof(n.m), .1, .17 * n.v, {w: [['sine', 0], ['sine', 0, .3, 2.76]], r: .7, d: .1, s: .3}));
       if (i % 8 === 5) on(4, t => syn([b.echo, b.wet], t, fz([bassOf(c.ch(4), 40), bassOf(c.ch(4), 40) + 7]), 9 * sd, .09, {w: [['sawtooth', 0, .5], ['triangle', 5, .8]], lp: [200, 520, .4], a: .35, s: .9, r: .7}));   // distant fog horn
     }},
-];
+]; ST.push({...ST[1], name: '純喫茶ランプ 88.6', desc: 'ジャズ — 珈琲と煙草の焦げ跡、閉店は未定'});
 
 // ---------------------------------------------------------------- tension layers
 const RISK = {
@@ -459,7 +465,7 @@ function tuneNoise(short) {
   burst(v, 'white', 'bandpass', rnd(900, 1600), rnd(2600, 4200), .5, .55, {q: 1.1, a: .03}); const f = rnd(700, 1500); tone(v, 'sine', f, f * rnd(1.8, 2.6), .22, .07, {at: .04, a: .03}); tone(v, 'sine', f * 2.4, f * .7, .24, .06, {at: .22, a: .05});
 }
 /** Recorded station: a programme of loops, each [name, repeats]. Its place follows the clock, so it keeps broadcasting while you are tuned away */
-const AIR = [[['pop1', 3], ['pop2', 3]], [['lofi1', 4], ['lofi2', 4]], [['tech1', 6], ['tech2', 6]], [['dub', 4]]];
+const AIR = [[['pop1', 3], ['city1', 3], ['pop2', 3], ['city2', 3], ['city3', 2]], [['lofi1', 4], ['lofi2', 4]], [['tech1', 6], ['tech2', 6]], [['dub', 4]], [['jazz1', 3], ['jazz2', 3], ['jazz3', 3]]];
 class RecRadio {
   constructor(i) { this.L = AIR[i]; this.g = gain(0, B.radio); this.g.gain.setTargetAtTime(.42, ctx.currentTime + .28, .09); this.T = this.L.reduce((a, [n, k]) => a + LOOPS[n] * k, 0); this.L.forEach(q => need(q[0])); this.until = 0; }
   tick() { const t = Math.max(ctx.currentTime + .03, this.until); if (this.dead || this.until - ctx.currentTime > .4) return; let p = mod(t - epoch, this.T); for (const [n, k] of this.L) { const l = LOOPS[n], d = l * k; if (p < d - .01) { if (!REC[n]) { need(n); return; } const s = recLoop(n); s.connect(this.g); s.start(t, .25 + p % l); s.stop(this.until = t + d - p); s.onended = () => s.disconnect(); this.s = s; return; } p -= d; } }
@@ -475,10 +481,11 @@ function setStation(i) {
 }
 /** A recorded loop with the same handle as a Track */
 class RecTrack { constructor(n, g) { this.g = gain(0, B.music); need(n).then(b => { if (!b || this.dead) return; this.s = recLoop(n); this.s.connect(this.g); this.s.start(0, .25); this.g.gain.setTargetAtTime(g, ctx.currentTime, .25); }); } tick() {} end(tc) { this.dead = 1; const t = ctx.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(0, t, tc); if (this.s) this.s.onended = () => this.g.disconnect(); this.s?.stop(t + tc * 6); } }
-const RMUS = {combat: ['battle', .62], talk: ['piano', .5], chase: ['chase', .5], flight: ['flight', .55]};
+const RMUS = {combat: ['battle', .62], talk: ['piano', .5], chase: ['chase', .5], flight: ['flight', .55],
+  piano: ['piano', .5], metal: ['metal', .58], heavyg: ['heavyg', .6], final: ['final', .66], race: ['race', .5], dark: ['dark', .5], tail: ['tail', .42], noir: ['noir', .6], warm: ['warm', .42], warm2: ['warm2', .4], comic: ['comic', .42], pizz: ['pizz', .45], soft: ['soft', .45], koto: ['koto', .5], ending: ['ending', .72], night: ['night', .3], jazz3: ['jazz3', .28]};
 function music(m) {
   m = RISK[m] || RMUS[m] ? m : null; if (m === mode && (layer || !m || !ctx)) return; mode = m; if (!ctx) return;
-  if (layer) { layer.end(.45); layer = null; }
+  if (layer) { layer.end(RISK[m] || m === 'final' || m === 'metal' || m === 'heavyg' ? .25 : .8); layer = null; }
   spare(); if (RMUS[m] && (taped || !RISK[m])) layer = new RecTrack(...RMUS[m]);
   else if (RISK[m]) { layer = new Track(tension(m), B.music, B.musicWet, ctx.currentTime + .08); layer.B.fade(layer.def.gain, .45); layer.tick(); }
   for (const g of [B.radio, B.radioWet]) g.gain.setTargetAtTime(m ? .12 : 1, ctx.currentTime, .45);
@@ -487,18 +494,24 @@ function music(m) {
 // ---------------------------------------------------------------- speech
 // voice.pak: one clip per spoken line, named after speaker and text, already at its final level (tools/voice.py). While someone speaks, everything else steps back
 export const lineKey = (who, text) => { let h = 2166136261; for (const c of new TextEncoder().encode(who + '|' + text)) h = Math.imul(h ^ c, 16777619); return (h >>> 0).toString(36); };
-let talk = null, clips = new Map(); if (globalThis.fetch) fetch('voice.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) clips = new Map(unpack(b)); }).catch(() => {});
+const lipD = new Float32Array(1024); let talk = null, clips = new Map(); if (globalThis.fetch) fetch('voice.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) clips = new Map(unpack(b)); }).catch(() => {});
 const hush = (tc = .04) => { const q = talk; if (!q) return; talk = null; q.dead = 1; q.on = false; if (q.g) { q.g.gain.setTargetAtTime(0, ctx.currentTime, tc); q.s.stop(ctx.currentTime + tc * 6); } };
 /** Speak a line; o = {x, y, z} places it in the street, without it stands in the middle. Returns {on, dur}, or null when there is no recording */
 function speak(who, text, o = {}) {
   const far = Number.isFinite(o.x), b = who && clips.get(lineKey(who, text)); if (far && talk?.on && !talk.far) return null; /* a shout never cuts off the story */ if (far && !b) return null; hush(); if (!b || !ctx || paused) return null; const q = talk = {on: true, dur: 0, far};
-  ctx.decodeAudioData(b.slice(0)).then(a => { if (q.dead) return; const p = Number.isFinite(o.x) ? locate(o.x, fin(o.y, L.y), o.z, 7) : null, out = pan(p ? p.pan * .6 : 0, B.voice), s = q.s = ctx.createBufferSource(); q.g = gain(p ? Math.max(.35, Math.min(1, p.att * 1.5)) : 1, out); s.buffer = a; s.connect(q.g); s.onended = () => { q.on = false; s.disconnect(); q.g.disconnect(); out.disconnect(); if (talk === q) talk = null; }; s.start(); q.dur = a.duration; }).catch(e => { q.on = false; audio._err = e; }); return q;
+  ctx.decodeAudioData(b.slice(0)).then(a => { if (q.dead) return; const p = Number.isFinite(o.x) ? locate(o.x, fin(o.y, L.y), o.z, 7) : null, out = pan(p ? p.pan * .6 : 0, B.voice), s = q.s = ctx.createBufferSource(); q.g = gain(p ? Math.max(.35, Math.min(1, p.att * 1.5)) : 1, out); s.buffer = a; s.connect(q.g); q.an = ctx.createAnalyser(); q.an.fftSize = 1024; s.connect(q.an); s.onended = () => { q.on = false; q.an.disconnect(); s.disconnect(); q.g.disconnect(); out.disconnect(); if (talk === q) talk = null; }; s.start(); q.dur = a.duration; }).catch(e => { q.on = false; audio._err = e; }); return q;
+}
+const near = new Map();
+/** Loops that belong to a place: [{n, x, y, z, ref, v}]; only those within hearing run */
+function spots(L) {
+  if (!ctx) return; for (const s of L) { const p = locate(s.x, s.y, s.z, s.ref); let q = near.get(s); if (!q && p.att > .03 && REC[s.n]) { const o = pan(0, B.amb), g = gain(0, o), b = recLoop(s.n); b.connect(g); b.start(0, .25 + Math.random() * LOOPS[s.n]); near.set(s, q = {o, g, b}); } if (q) { to(q.g.gain, p.att * s.v * 2, .3); q.o.pan && to(q.o.pan, p.pan * .7, .2); q.p = p; } }
+  for (const [s, q] of near) if (!L.includes(s) || q.p?.att < .02) { near.delete(s); to(q.g.gain, 0, .2); q.b.stop(ctx.currentTime + 1.2); q.b.onended = () => { q.g.disconnect(); q.o.disconnect(); }; }
 }
 /** Every frame: while someone speaks, noises and music step back a little */
 function film() { if (!ctx) return; const v = talk?.dur ? 1 : 0, tc = v ? .1 : .5; to(B.side[0].gain, v ? .6 : 1, tc); to(B.side[1].gain, v ? .6 : 1, tc); to(B.side[2].gain, v ? .6 : 1, tc); }
 
 // ---------------------------------------------------------------- context & public interface
-function init() {
+function init(quiet) {
   if (ctx) { paused = false; if (ctx.state !== 'running') ctx.resume?.().catch(() => {}); return; }
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return;
   ctx = new AC({latencyHint: 'interactive'}); epoch = ctx.currentTime + .05;
@@ -509,7 +522,7 @@ function init() {
   B = {master, side, sfx: gain(.9, side[0]), amb: gain(.42, side[1]), music: gain(vol.music, side[2]), voice: gain(1, master)}; verb.buffer = S('room'); verb.connect(gain(.8, side[0]));
   B.verb = verb; B.musicWet = gain(vol.music, verb); B.radio = gain(1, B.music); B.radioWet = gain(1, B.musicWet);
   audio.ctx = ctx; audio._master = ceil; audio._buses = B;
-  if (ctx.state !== 'running') ctx.resume?.().catch(() => {});
+  if (quiet !== 'quiet' && ctx.state !== 'running') ctx.resume?.().catch(() => {});
   timer = setInterval(() => guard(tick), 60); decodeAll();
   const i = stationIdx, m = mode; stationIdx = -1; mode = null; if (i >= 0) setStation(i); if (m) music(m);
 }
@@ -525,8 +538,10 @@ export const audio = {
   resume: safe(() => { if (ctx) { paused = false; ctx.resume().catch(() => {}); } }),
   setVolume: safe((master, mus) => { vol.master = unit(master, vol.master); vol.music = unit(mus, vol.music); if (ctx) { to(B.master.gain, vol.master, .03); to(B.music.gain, vol.music, .03); to(B.musicWet.gain, vol.music, .03); } }),
   listener: safe((x, y, z, yaw) => { if (![x, y, z, yaw].every(Number.isFinite)) return; const s = Math.sin(yaw), c = Math.cos(yaw); Object.assign(L, {x, y, z, fx: s, fz: c, rx: -c, rz: s}); }),
-  play: safe(play), engine: safe(engine), rotor: safe(rotor), ambience: safe(ambience), setStation: safe(setStation), music: safe(music), speak: safe(speak), hush: safe(hush), film: safe(film), update: safe(update),
+  play: safe(play), engine: safe(engine), rotor: safe(rotor), ambience: safe(ambience), setStation: safe(setStation), music: safe(music), speak: safe(speak), /** The heavy synthetic buffers, made while the title loads */ prewarm: safe(async () => { for (const n of ['room', 'pink', 'brown', 'white', 'drops', 'night', 'day']) { S(n); await new Promise(r => setTimeout(r)); } if (!ctx) init('quiet'); /* opening the sound device can take a second: do it here, it stays silent until the click */ }), hush: safe(hush), spots: safe(spots), film: safe(film), update: safe(update),
   get station() { return stationIdx; },
+  /** 0..1: how loud the line spoken right now is, for the lips */
+  get lips() { const a = talk?.an; if (!a || !talk.on) return 0; a.getFloatTimeDomainData(lipD); let e = 0; for (let i = 0; i < 1024; i++) e += lipD[i] * lipD[i]; return Math.min(1, Math.sqrt(e / 1024) * 4.5); },
   _stats: () => ({voices: voices.size, engines: engines.size, heli: !!heli, rec: Object.keys(REC), layer: layer?.constructor.name, mode}),
   _seek: (bar) => { epoch = ctx.currentTime + .06 - bar * 16 * 15 / ST[Math.max(0, stationIdx)].bpm; const i = stationIdx; stationIdx = -1; setStation(i); },   // debug: jump the current station to a bar
 };
