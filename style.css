@@ -69,3 +69,12 @@ button{font:inherit;color:inherit;background:#1d1a16;border:1px solid #6b604f;mi
 #card.cap,#card.cap *{text-shadow:0 0 3px #000,0 1px 10px #000c,0 0 22px #0009}
 .touch.riding #speed{bottom:calc(12px + var(--sb))}
 #goal b, #goal em { white-space: nowrap; }
+#title{isolation:isolate}#plates{position:absolute;inset:0;z-index:-1;overflow:hidden;background:#0b0a09;transition:opacity 1.4s}#plates.off{opacity:0}
+.plate{position:absolute;inset:0;overflow:hidden;opacity:0;visibility:hidden;animation:plate var(--all) var(--d) linear infinite backwards;will-change:opacity}.plate.in{visibility:visible}
+.plate img{position:absolute;max-width:none;animation:var(--all) var(--d) linear infinite backwards;will-change:transform}.plate .bg{inset:0;width:100%;height:100%;object-fit:cover;animation-name:pbg}.plate .ch{right:5vw;bottom:-3%;height:95%;animation-name:pch;transform-origin:50% 100%}
+.scrim{position:absolute;inset:0;background:linear-gradient(90deg,#0b0a09f2 0%,#0b0a09b8 27%,#0b0a0900 56%),linear-gradient(0deg,#0b0a09d9 0%,#0b0a0900 34%)}
+.who{position:absolute;right:6vw;bottom:calc(5vh + var(--sb));max-width:min(620px,46vw);text-align:right;text-shadow:0 1px 3px #000,0 0 18px #000;animation:pwho var(--all) var(--d) linear infinite backwards}.who b{display:block;font:600 clamp(30px,5.6vh,56px)/1.25 var(--mincho)}.who span{font-size:clamp(15px,2.2vh,20px);text-wrap:balance}
+@keyframes plate{0%{opacity:0}1.4%,12.5%{opacity:1}14%,100%{opacity:0}}@keyframes pbg{0%{transform:scale(1.12) translateX(2.4%)}14%,100%{transform:scale(1.16) translateX(-2.4%)}}@keyframes pch{0%{transform:translateX(5%) scale(1)}14%,100%{transform:translateX(-4%) scale(1.05)}}@keyframes pwho{0%{transform:translateX(26px)}2.4%,100%{transform:none}}
+@media (orientation:portrait){#title h1{font-size:9.5vh}.plate .ch{right:-6vw;height:54%;bottom:8%}.scrim{background:linear-gradient(90deg,#0b0a09b0 0%,#0b0a0900 50%),linear-gradient(0deg,#0b0a09 14%,#0b0a09e0 34%,#0b0a0900 56%)}.who{bottom:29%;max-width:80vw}}
+@media (max-height:430px){#title{justify-content:flex-start;gap:36px}#bar{width:min(250px,30vw)}.who{bottom:12px;max-width:40vw}.who b{font-size:26px}}
+@media (prefers-reduced-motion:reduce){.plate img,.who{animation:none}}
