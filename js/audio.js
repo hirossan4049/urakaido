@@ -484,6 +484,19 @@ function music(m) {
   for (const g of [B.radio, B.radioWet]) g.gain.setTargetAtTime(m ? .12 : 1, ctx.currentTime, .45);
 }
 
+// ---------------------------------------------------------------- speech
+// voice.pak: one clip per spoken line, named after speaker and text, already at its final level (tools/voice.py). While someone speaks, everything else steps back
+export const lineKey = (who, text) => { let h = 2166136261; for (const c of new TextEncoder().encode(who + '|' + text)) h = Math.imul(h ^ c, 16777619); return (h >>> 0).toString(36); };
+let talk = null, clips = new Map(); if (globalThis.fetch) fetch('voice.pak').then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) clips = new Map(unpack(b)); }).catch(() => {});
+const hush = (tc = .04) => { const q = talk; if (!q) return; talk = null; q.dead = 1; q.on = false; if (q.g) { q.g.gain.setTargetAtTime(0, ctx.currentTime, tc); q.s.stop(ctx.currentTime + tc * 6); } };
+/** Speak a line; o = {x, y, z} places it in the street, without it stands in the middle. Returns {on, dur}, or null when there is no recording */
+function speak(who, text, o = {}) {
+  const far = Number.isFinite(o.x), b = who && clips.get(lineKey(who, text)); if (far && talk?.on && !talk.far) return null; /* a shout never cuts off the story */ if (far && !b) return null; hush(); if (!b || !ctx || paused) return null; const q = talk = {on: true, dur: 0, far};
+  ctx.decodeAudioData(b.slice(0)).then(a => { if (q.dead) return; const p = Number.isFinite(o.x) ? locate(o.x, fin(o.y, L.y), o.z, 7) : null, out = pan(p ? p.pan * .6 : 0, B.voice), s = q.s = ctx.createBufferSource(); q.g = gain(p ? Math.max(.35, Math.min(1, p.att * 1.5)) : 1, out); s.buffer = a; s.connect(q.g); s.onended = () => { q.on = false; s.disconnect(); q.g.disconnect(); out.disconnect(); if (talk === q) talk = null; }; s.start(); q.dur = a.duration; }).catch(e => { q.on = false; audio._err = e; }); return q;
+}
+/** Every frame: while someone speaks, noises and music step back a little */
+function film() { if (!ctx) return; const v = talk?.dur ? 1 : 0, tc = v ? .1 : .5; to(B.side[0].gain, v ? .6 : 1, tc); to(B.side[1].gain, v ? .6 : 1, tc); to(B.side[2].gain, v ? .6 : 1, tc); }
+
 // ---------------------------------------------------------------- context & public interface
 function init() {
   if (ctx) { paused = false; if (ctx.state !== 'running') ctx.resume?.().catch(() => {}); return; }
@@ -492,7 +505,8 @@ function init() {
   // ceiling: linear up to ~.7, then bends over and never exceeds .96
   const ceil = ctx.createWaveShaper(); ceil.curve = Float32Array.from({length: 4097}, (_, i) => { const x = (i / 2048 - 1) * 3, a = Math.abs(x); return Math.sign(x) * (a < .68 ? a : .68 + .28 * Math.tanh((a - .68) / .28)); }); ceil.connect(ctx.destination);
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -13; comp.knee.value = 12; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .22; comp.connect(gain(1 / 3 * .8, ceil));
-  const verb = ctx.createConvolver(), master = gain(vol.master, comp); B = {master, sfx: gain(.9, master), amb: gain(.42, master), music: gain(vol.music, master)}; verb.buffer = S('room'); verb.connect(gain(.8, master));
+  const verb = ctx.createConvolver(), master = gain(vol.master, comp), side = [0, 1, 2].map(() => gain(1, master));
+  B = {master, side, sfx: gain(.9, side[0]), amb: gain(.42, side[1]), music: gain(vol.music, side[2]), voice: gain(1, master)}; verb.buffer = S('room'); verb.connect(gain(.8, side[0]));
   B.verb = verb; B.musicWet = gain(vol.music, verb); B.radio = gain(1, B.music); B.radioWet = gain(1, B.musicWet);
   audio.ctx = ctx; audio._master = ceil; audio._buses = B;
   if (ctx.state !== 'running') ctx.resume?.().catch(() => {});
@@ -511,7 +525,7 @@ export const audio = {
   resume: safe(() => { if (ctx) { paused = false; ctx.resume().catch(() => {}); } }),
   setVolume: safe((master, mus) => { vol.master = unit(master, vol.master); vol.music = unit(mus, vol.music); if (ctx) { to(B.master.gain, vol.master, .03); to(B.music.gain, vol.music, .03); to(B.musicWet.gain, vol.music, .03); } }),
   listener: safe((x, y, z, yaw) => { if (![x, y, z, yaw].every(Number.isFinite)) return; const s = Math.sin(yaw), c = Math.cos(yaw); Object.assign(L, {x, y, z, fx: s, fz: c, rx: -c, rz: s}); }),
-  play: safe(play), engine: safe(engine), rotor: safe(rotor), ambience: safe(ambience), setStation: safe(setStation), music: safe(music), update: safe(update),
+  play: safe(play), engine: safe(engine), rotor: safe(rotor), ambience: safe(ambience), setStation: safe(setStation), music: safe(music), speak: safe(speak), hush: safe(hush), film: safe(film), update: safe(update),
   get station() { return stationIdx; },
   _stats: () => ({voices: voices.size, engines: engines.size, heli: !!heli, rec: Object.keys(REC), layer: layer?.constructor.name, mode}),
   _seek: (bar) => { epoch = ctx.currentTime + .06 - bar * 16 * 15 / ST[Math.max(0, stationIdx)].bpm; const i = stationIdx; stationIdx = -1; setStation(i); },   // debug: jump the current station to a bar

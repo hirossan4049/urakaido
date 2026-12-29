@@ -13,7 +13,7 @@ export const post = {
     this.dn = mk(`uniform sampler2D a; uniform vec2 px; void main(){ vec3 c = texture2D(a, v).rgb * 4.; for (int i = 0; i < 4; i++) c += texture2D(a, v + ${TAP4} * px).rgb; gl_FragColor = vec4(c / 8., 1.); }`, {a: nul(), px: v2()});
     this.up = mk(`uniform sampler2D a, b; uniform vec2 px; void main(){ vec3 c = vec3(0.); for (int i = 0; i < 4; i++) c += texture2D(b, v + ${TAP4} * px).rgb; gl_FragColor = vec4(texture2D(a, v).rgb + c * .25 * .95, 1.); }`, {a: nul(), b: nul(), px: v2()});
     // eye adaptation: centre-weighted log average, blended into a 1x1 target that remembers
-    this.eye = mk(`uniform sampler2D a; uniform float k, uNight; void main(){ float s = 0., w = 0.; for (int j = 0; j < 9; j++) for (int i = 0; i < 12; i++) { vec2 u = (vec2(i, j) + .5) / vec2(12., 9.), e = u - vec2(.5, .42); float q = exp(-dot(e, e) * 5.); vec3 c = min(texture2D(a, u).rgb, 6.); s += log(dot(c, vec3(.3, .6, .1)) + .004) * q; w += q; } gl_FragColor = vec4(clamp(pow(mix(.20, .055, uNight) / exp(s / w), .5), .62, 1.8), 0., 0., k); }`, {a: nul(), k: {value: 1}, uNight: U.uNight}); this.eye.transparent = true; this.eye.blending = T.NormalBlending;
+    this.eye = mk(`uniform sampler2D a; uniform float k, uNight; void main(){ float s = 0., w = 0.; for (int j = 0; j < 9; j++) for (int i = 0; i < 12; i++) { vec2 u = (vec2(i, j) + .5) / vec2(12., 9.), e = u - vec2(.5, .42); float q = exp(-dot(e, e) * 5.); vec3 c = min(texture2D(a, u).rgb, 6.); s += log(dot(c, vec3(.3, .6, .1)) + .004) * q; w += q; } gl_FragColor = vec4(clamp(pow(mix(.20, .055, uNight) / exp(s / w), mix(.6, .5, uNight)), .62, 1.9), 0., 0., k); }`, {a: nul(), k: {value: 1}, uNight: U.uNight}); this.eye.transparent = true; this.eye.blending = T.NormalBlending;
     this.ert = new T.WebGLRenderTarget(1, 1, {type: T.HalfFloatType, depthBuffer: false});
     // occlusion: two radii at once (contact and room), then a depth-aware blur
     this.ao = mk(`uniform sampler2D d; uniform mat4 ip; uniform vec2 res; ${IGN} vec3 P(vec2 u){ u = (floor(u * res) + .5) / res; vec4 p = ip * vec4(u * 2. - 1., texture2D(d, u).r * 2. - 1., 1.); return p.xyz / p.w; }
@@ -49,9 +49,9 @@ export const post = {
         #ifdef DOF
         vec4 u = texture2D(f, v); c = mix(c, u.rgb, smoothstep(.04, .22, u.a) * dofK);
         #endif
-        float E = ex * texture2D(e, vec2(.5)).r; c = c + (texture2D(b, v).rgb - c * .2) * mix(.045, .085, uNight); c = tone(max(c, 0.) * E * 1.45);
-        float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.10 * sat); c = mix(c, c * c * (3. - 2. * c), .30);
-        vec3 lo = mix(vec3(.95, 1.0, 1.07), vec3(.90, .97, 1.16), uNight), hi = mix(vec3(1.035, 1., .955), vec3(1.05, .99, .95), uNight); c = mix(c * lo, c * hi, smoothstep(.10, .75, l)); c *= 1. - r2 * mix(.42, .60, uNight);
+        float E = ex * texture2D(e, vec2(.5)).r; c = c + (texture2D(b, v).rgb - c * .2) * mix(.045, .085, uNight); c = tone(max(c, 0.) * E * 1.5);
+        float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.06 * sat); c = mix(c, c * c * (3. - 2. * c), mix(.22, .30, uNight));
+        vec3 lo = mix(vec3(.98, 1.0, 1.03), vec3(.90, .97, 1.16), uNight), hi = mix(vec3(1.015, 1., .98), vec3(1.05, .99, .95), uNight); c = mix(c * lo, c * hi, smoothstep(.10, .75, l)); c *= 1. - r2 * mix(.20, .60, uNight);
         c = mix(c, vec3(l) * vec3(.85, .88, .95), bw); c = mix(c, vec3(.45, .02, .01), hurt * smoothstep(.08, .55, r2)); gl_FragColor = vec4(pow(max(c, 0.), vec3(1. / 2.2)), 1.); }`,
       {a: nul(), b: nul(), o: nul(), m: nul(), g: nul(), f: nul(), e: nul(), px: v2(), ex: {value: 1}, t: U.uTime, aoK: {value: .9}, hurt: {value: 0}, bw: {value: 0}, sat: {value: 1}, dofK: {value: 0}, uNight: U.uNight, cold: {value: 0}});
     // edges the multisampling misses (texture seams, highlights), then a contrast-adaptive sharpen and film grain
